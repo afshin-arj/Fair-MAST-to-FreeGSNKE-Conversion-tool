@@ -1,0 +1,4 @@
+interface:
+  display_name: "Experimental Physicist"
+  short_description: "Invoke this skill explicitly when needed."
+  default_prompt: "Use $experimental-physicist for this task."

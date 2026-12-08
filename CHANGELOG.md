@@ -1,4 +1,25 @@
-## 11.35.1 — Audit fixes (honesty, exit codes, provenance, docs)
+## 11.36.0 - Shot role catalogue (UKAEA programme/objective) + OpenCode skills/agents
+
+### Shot catalogue (UI)
+- **New authority snapshot** `configs/shot_catalogue.json`: 722 programme/objective rows covering shots 19031–30473 (classic MAST + MAST-U), built by `scripts/fetch_shot_catalogue.py` from https://opendata.ukaea.uk/mast-data/ (`#programme-table`, stdlib HTML parser). Source URL + fetch time recorded; ranges validated for overlaps; the 25 catalogue gaps recorded explicitly. Refresh is an explicit developer action — runtime never fetches.
+- **New core module** `mast_freegsnke/shot_catalogue.py`: offline loader + binary-search lookup with honest statuses (`ok` / `missing` / `invalid`). Gap, out-of-range, and broken-snapshot shots resolve to `None` — a role is never guessed from neighbouring ranges (design law 4).
+- **UI**: typing or picking a shot number now shows its **Programme / Objective / date / shot range** in a `shot-role` strip under the shot input (`panels.shot_role()`, Dash callback on `shot-input` + `shot-picker`, `.shot-role*` styles in `assets/custom.css`). Honest states: partial-input hint, "No catalogue entry" for gap shots with the covered span, "Catalogue unavailable" with the load error. Empty programme/objective cells render as "(no programme listed)".
+- **Validate**: `tests/test_shot_catalogue.py` (6 tests: parse/validate/overlap rejection, inclusive boundaries, gap + out-of-range misses, missing/corrupt/wrong-schema snapshots, shipped-snapshot check for 30201, UI states, app wiring).
+
+### OpenCode skills & agents
+- **21 skills installed locally and globally** (`.opencode/skills/` shipped; mirrored to `~/.config/opencode/skills/`): physics profiles `plasma-physicist`, `computational-physicist`, `experimental-physicist`, `numerical-analyst`, `nuclear-physicist`, `scientific-critical-thinking`; code craft `code-review`, `code-audit`, `debugging-and-error-recovery`, `test-driven-development`, `test-gap-analysis`, `test-anti-patterns`, `pytest`, `documentation-and-adrs`, `git-workflow-and-versioning`, `code-simplification`, `codebase-design`, `executing-plans`, `doubt-driven-development`, `dispatching-parallel-agents`, `insecure-defaults`. Sourced from skillquarium / K-Dense-AI scientific-agents (MIT where declared); provenance table in `.opencode/README.md`.
+- **`opencode.jsonc`** registers `.cursor/skills/` as an OpenCode skill source — the five repo skills (`ship-to-main`, `certify-run`, `one-shot-pipeline`, `authority-hardening`, `passive-resistivity-path-b5`) load without duplication.
+- **Project agents** (`.opencode/agents/`, OpenCode V2 format, shipped): `mast-freegsnke-super` (super-agent, `mode: all`, subagent delegation), `pipeline-orchestrator`, `authority-auditor` (read-only), `freegsnke-integrator`, `run-doctor` (read-only) — ported from `.cursor/agents/` with deprecated V1 fields (`model: inherit`, `readonly`) converted to `mode` + deny `edit`/`shell` — plus new read-only `physics-reviewer` (GS equilibrium / EFIT-compare / voltage-model / ADR-005 checklist).
+- **Global agents** (`~/.config/opencode/agents/`): `plasma-physicist` (expert profile), read-only `code-reviewer` (standards + spec axes, severity-ranked findings), and super-agents `dev-super` (plan → dispatch → test-first → review → ship loop) and `science-super` (dispatches domain experts; never presents unreviewed numbers).
+- **Guard**: `tests/test_opencode_skills_agents.py` keeps agent frontmatter valid (unique IDs, descriptions, modes), read-only agents really denying edit/shell, the super agent able to delegate, and all 21 skills discoverable (no `disable-model-invocation`).
+
+### Docs / packaging
+- `AGENTS.md` documents the OpenCode skill/agent sources; README/USER_MANUAL/pyproject/`__version__` bumped to **11.36.0** (version-drift guard respected).
+
+### Validate
+- Full suite: **468 passed, 1 skipped** (`python -m pytest -q`). Version **11.36.0**.
+
+## 11.35.1 - Audit fixes (honesty, exit codes, provenance, docs)
 
 ### Correctness / honesty
 - **Planner limitations:** f-string interpolation fixed (no raw `{planner_auth.*}` placeholders leak into `PLANNER.json`); the voltage-limit claim is now conditional on the active limit policy (fail-closed cited Vmax vs soft `measured_peak_margin` headroom) instead of an unconditional promise.

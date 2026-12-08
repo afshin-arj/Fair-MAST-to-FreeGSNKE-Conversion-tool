@@ -1,0 +1,8 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Repo-owned skills live in .cursor/skills/ (shared with Cursor). Register
+  // them as an OpenCode skill source so ship-to-main / certify-run /
+  // one-shot-pipeline / authority-hardening / passive-resistivity-path-b5
+  // are loadable here too. Installed extras: .opencode/skills/ (auto-discovered).
+  "skills": ["./.cursor/skills"]
+}

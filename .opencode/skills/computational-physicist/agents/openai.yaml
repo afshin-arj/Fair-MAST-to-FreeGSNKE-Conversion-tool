@@ -1,0 +1,4 @@
+interface:
+  display_name: "Computational Physicist"
+  short_description: "Invoke this skill explicitly when needed."
+  default_prompt: "Use $computational-physicist for this task."

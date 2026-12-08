@@ -1,0 +1,4 @@
+interface:
+  display_name: "Numerical Analyst"
+  short_description: "Invoke this skill explicitly when needed."
+  default_prompt: "Use $numerical-analyst for this task."

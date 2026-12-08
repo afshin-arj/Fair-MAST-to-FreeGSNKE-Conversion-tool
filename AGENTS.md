@@ -46,6 +46,20 @@ No interactive prompts for config paths, geometry paths, execute y/n, or metrics
 | `certify-run` | Reviewer-grade pack + replay verification |
 | `ship-to-main` | Branch, commit, PR/merge onto GitHub `main` (never force-push) |
 
+## OpenCode skills & agents
+
+Project skill/agent sources (shipped in this repo, auto-discovered by OpenCode):
+
+| Location | Contents |
+|----------|----------|
+| `opencode.jsonc` | Registers `.cursor/skills/` as a skill source so the five repo skills above load in OpenCode without duplication |
+| `.opencode/skills/` (21) | **Physics:** `plasma-physicist`, `computational-physicist`, `experimental-physicist`, `numerical-analyst`, `nuclear-physicist`, `scientific-critical-thinking`. **Coding:** `code-review`, `code-audit`, `debugging-and-error-recovery`, `test-driven-development`, `test-gap-analysis`, `test-anti-patterns`, `pytest`, `documentation-and-adrs`, `git-workflow-and-versioning`, `code-simplification`, `codebase-design`, `executing-plans`, `doubt-driven-development`, `dispatching-parallel-agents`, `insecure-defaults` |
+| `.opencode/agents/` | `mast-freegsnke-super` (super-agent, mode `all`, delegates), `pipeline-orchestrator`, `authority-auditor` (read-only), `freegsnke-integrator`, `run-doctor` (read-only) — ported from `.cursor/agents/` — plus read-only `physics-reviewer` |
+
+Global installs (outside this repo, same machine): the same 21 skills in `~/.config/opencode/skills/`, plus agents `plasma-physicist`, read-only `code-reviewer`, and super-agents `dev-super` (plan → code → test → review → ship) and `science-super` (dispatches domain experts; never presents unreviewed numbers).
+
+Refresh the catalogue snapshot any time with `python scripts/fetch_shot_catalogue.py --out configs/shot_catalogue.json` (explicit network action; runtime never fetches).
+
 ## Default implementation target
 
 Prefer evolving toward:
