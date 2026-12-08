@@ -253,8 +253,14 @@ def build_shape_scorecard(
     t_efit: Optional[float] = None,
     t_freegsnke: Optional[float] = None,
     time_align_note: Optional[str] = None,
+    freegsnke_physics: Optional[Dict[str, Any]] = None,
+    ip_closure: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Assemble arXiv:2407.12432-style shape scorecard (reconstruction vs archive)."""
+    """Assemble arXiv:2407.12432-style shape scorecard (reconstruction vs archive).
+
+    ``freegsnke_physics`` is the A1 ``extract_physics_scalars`` payload; when
+    absent the FreeGSNKE column stays ``None`` (never invented).
+    """
     rows: List[Dict[str, Any]] = []
 
     def _row(name: str, efit_v: Any, fg_v: Any, unit: str = "") -> None:
@@ -289,13 +295,33 @@ def build_shape_scorecard(
         notes.extend(filled.get("notes") or [])
         fg["notes"] = notes
 
+    # A1 physics scalars (FreeGSNKE-derived); empty dict when unavailable.
+    fp: Dict[str, Any] = dict((freegsnke_physics or {}).get("scalars") or {})
+    fp_errors: List[str] = sorted((freegsnke_physics or {}).get("errors") or {})
+
     _row("magnetic_axis_r", efit_scalars.get("magnetic_axis_r"), fg.get("magnetic_axis_r"), "m")
     _row("magnetic_axis_z", efit_scalars.get("magnetic_axis_z"), fg.get("magnetic_axis_z"), "m")
     _row("x_point_r", efit_scalars.get("x_point_r"), fg.get("x_point_r"), "m")
     _row("x_point_z", efit_scalars.get("x_point_z"), fg.get("x_point_z"), "m")
-    _row("elongation", efit_scalars.get("elongation"), None, "")
-    _row("minor_radius", efit_scalars.get("minor_radius"), None, "m")
-    _row("q95", efit_scalars.get("q95"), None, "")
+    _row("elongation", efit_scalars.get("elongation"), fp.get("elongation_eff"), "")
+    if fp.get("elongation_eff") is not None:
+        rows[-1]["note"] = (
+            "FreeGSNKE = freegs4e effectiveElongation (volume-based); archive "
+            "elongation convention not cited — delta is convention-sensitive"
+        )
+    _row("minor_radius", efit_scalars.get("minor_radius"), fp.get("minor_radius_m"), "m")
+    _row("q95", efit_scalars.get("q95"), fp.get("q95"), "")
+    _row("q0", efit_scalars.get("q0"), fp.get("q0"), "")
+    _row("beta_normal", efit_scalars.get("beta_normal"), fp.get("beta_n"), "")
+    _row("li", efit_scalars.get("li"), fp.get("li"), "")
+    if fp.get("li") is not None:
+        rows[-1]["note"] = (
+            "FreeGSNKE = freegs4e internalInductance3 (R_geom-based); archive li "
+            "convention not cited — delta is convention-sensitive"
+        )
+    _row("ip_A", efit_scalars.get("ip"), fp.get("ip_A"), "A")
+    if fp.get("ip_A") is not None and efit_scalars.get("ip") is None:
+        rows[-1]["note"] = "FreeGSNKE eq.plasmaCurrent(); archive shape scalars carry no Ip"
 
     efit_mid = None
     if efit_lcfs is not None:
@@ -356,6 +382,8 @@ def build_shape_scorecard(
         "efit_midplane": efit_mid,
         "lcfs_distance": lcfs_metrics,
         "freegsnke_shape_notes": list(fg.get("notes") or []),
+        "freegsnke_physics_errors": fp_errors,
+        "ip_closure": ip_closure,
         "rows": rows,
         "n_rows_with_both": sum(
             1

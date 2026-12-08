@@ -48,7 +48,7 @@ intentional.
 
 | Candidate source | What to extract | Status |
 |------------------|-----------------|--------|
-| Berkery et al. 2021 PPCF 63 055014 / UKAEA-CCFE-PR(21)79 | VALEN 3D → ~18 EFIT vessel segments; **effective \(R\)** + loop voltage → \(I_\mathrm{vessel}\). Materials: stainless / Inconel (carbon tiles omitted). Method, not a ρ table. | **method cited** — numbers still **awaiting** supplemental / UKAEA memo |
+| Berkery et al. 2021 PPCF 63 055014 / UKAEA-CCFE-PR(21)79 | VALEN 3D → 18 classic-MAST EFIT vessel segments; **effective \(R\)** + loop voltage → \(I_\mathrm{vessel}\). Materials: **only stainless steel and Inconel** (carbon tiles omitted; stated in text + fig. 4). | **PARTIAL NUMBERS FOUND (2026-12)** — see findings below; full table + stem crosswalk still **awaiting** |
 | Artaserse et al. FED 88 (2013) 1091 (`10.1016/j.fusengdes.2012.12.033`) | CREATE-L linearized MAST model with **vessel + conducting structures** (eddy currents); validated vs EFIT / probes | **method cited** — no ρ table |
 | Pangione et al. FED 88 (2013) 1087 (`10.1016/j.fusengdes.2013.01.048`) | rtEFIT + FIESTA + CREATE-L shape-control toolchain | context only |
 | Classic-MAST EFIT++ / UDA vessel namelists | segment \(R_\mathrm{eff}\) or conductivity | **awaiting** |
@@ -59,6 +59,36 @@ intentional.
 
 Record the winning citation in each component’s `source` field and bump
 `configs/passive_resistivity.json` `version` / `status` to `cited`.
+
+### Findings 2026-12 (Berkery 2021 full text, DOI 10.1088/1361-6587/abf230)
+
+Three **classic-MAST** segment effective resistances are published in-text
+(calibrated VALEN ↔ loop-voltage, discharge 23588):
+
+| EFIT segment | Geometric model \(R\) | VALEN-determined \(R\) | Note |
+|--------------|----------------------|------------------------|------|
+| VS1U (centre-stack casing section) | \(1.90\times10^{-4}\,\Omega\) | \(1.86\times10^{-4}\,\Omega\) | simple geometry; methods agree |
+| VS3U (3 parts, upper left) | \(2.30\times10^{-5}\,\Omega\) | \(4.17\times10^{-5}\,\Omega\) | complex geometry; VALEN needed |
+| 7U (above outboard midplane) | — | \(1.875\times10^{-5}\,\Omega\) | vs loop-voltage monitor P5U4, "good agreement" |
+
+**Still blocking Path B5 after this finding:**
+
+1. The remaining ~15 of 18 segments' \(R_\mathrm{eff}\) are *used* in the paper
+   but **not tabulated** (need EFIT++ vessel namelist / UKAEA memo — remains
+   `awaiting`).
+2. **Stem crosswalk missing:** EFIT segment names (VS1U, VS3U, 7U, …, fig. 4)
+   do not map 1:1 onto FAIR-MAST `pf_passive` stems (`vertw`, `mid`, `ring`,
+   `rodgr`, `coil_cases`, `endcrowns`, …). Deriving that crosswalk must be a
+   **documented, cited interpretation** (fig. 4 + FAIR-MAST geometry), never a
+   silent name match.
+3. Material \(\rho\) values are **not stated** (only "stainless steel and
+   Inconel"), so the bulk-\(\rho\) alternative (form 1) still needs a graded
+   \(\rho(T)\) citation.
+
+Record all three \(R_\mathrm{eff}\) numbers in the eventual authority
+`source`/`notes` fields when (1)+(2) land; do **not** populate partial
+`components` before the crosswalk exists (a half-mapped machine would silently
+drive only some structures).
 
 ## Science-grade roadmap (software phases)
 

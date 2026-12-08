@@ -204,6 +204,7 @@ class EfitCompareReport:
     forward_replay: Optional[Dict[str, Any]] = None
     scorecard_source: str = "reconstruction"
     shape_scorecard: Optional[Dict[str, Any]] = None
+    physics_flags: Optional[Dict[str, Any]] = None
     warnings: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     fix_hint: str = ""
@@ -702,6 +703,8 @@ def run_efit_compare(
     fg_shape = fg_shape_recon
     scorecard_mode = "reconstruction_vs_archive"
     report.scorecard_source = "reconstruction"
+    fwd_phys: Optional[Dict[str, Any]] = None
+    fwd_closure: Optional[Dict[str, Any]] = None
     want_fwd = bool(getattr(auth, "enable_forward_replay", True)) and auth.compare_mode in (
         "forward_replay",
         "both",
@@ -740,6 +743,10 @@ def run_efit_compare(
                 for k, v in fwd.items()
                 if k not in ("lcfs", "freegsnke_shape")
             }
+            if isinstance(fwd.get("physics_scalars"), dict):
+                fwd_phys = fwd["physics_scalars"]
+            if isinstance(fwd.get("ip_closure"), dict):
+                fwd_closure = fwd["ip_closure"]
             for frel in fwd.get("files") or []:
                 try:
                     report.files_written.append(_rel(run_dir, Path(frel)))
@@ -796,6 +803,8 @@ def run_efit_compare(
         t_efit=report.t_efit,
         t_freegsnke=t_fg,
         time_align_note=report.time_align_note,
+        freegsnke_physics=fwd_phys,
+        ip_closure=fwd_closure,
     )
     report.shape_scorecard = scorecard
     score_path = out / "shape_scorecard.json"
@@ -805,6 +814,19 @@ def run_efit_compare(
     score_csv = out / "shape_scorecard.csv"
     pd.DataFrame(scorecard.get("rows") or []).to_csv(score_csv, index=False)
     report.files_written.append(_rel(run_dir, score_csv))
+
+    # A3: report-only physics audit flags (never adjust the solve)
+    from .physics_flags import evaluate_physics_flags
+
+    report.physics_flags = evaluate_physics_flags(
+        scalars=(fwd_phys or {}).get("scalars"),
+        archive_scalars=snap.get("scalars") or {},
+        ip_closure=fwd_closure,
+        passive_status=None,  # resolved at certify where science_audit is read
+    )
+    flags_path = out / "physics_flags.json"
+    flags_path.write_text(json.dumps(report.physics_flags, indent=2) + "\n", encoding="utf-8")
+    report.files_written.append(_rel(run_dir, flags_path))
 
     plots_dir = out / "plots"
     plots_dir.mkdir(parents=True, exist_ok=True)

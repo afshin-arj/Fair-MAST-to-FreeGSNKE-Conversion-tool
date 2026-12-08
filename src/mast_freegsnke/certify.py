@@ -160,6 +160,65 @@ def certify_run_dir(
     elif (run_dir / "synthetic" / "synthetic_times.json").exists():
         report["warnings"].append("science_audit_missing")
 
+    # A3: report-only physics audit flags — YELLOW annotations, never RED,
+    # never a solve adjustment. Missing pieces are declared UNMEASURED upstream.
+    pf_path = run_dir / "04_efit_compare" / "physics_flags.json"
+    phys_flags: Optional[Dict[str, Any]] = None
+    if pf_path.is_file():
+        try:
+            obj = json.loads(pf_path.read_text(encoding="utf-8"))
+            if isinstance(obj, dict):
+                phys_flags = obj
+        except Exception:
+            phys_flags = None
+    if not isinstance(phys_flags, dict):
+        phys_flags = {"flags": [], "unmeasured": [], "evaluated": []}
+
+    ps_path = run_dir / "04_efit_compare" / "forward_replay" / "physics_scalars.json"
+    phys_scalars: Optional[Dict[str, Any]] = None
+    if ps_path.is_file():
+        try:
+            obj = json.loads(ps_path.read_text(encoding="utf-8"))
+            if isinstance(obj, dict):
+                phys_scalars = obj
+        except Exception:
+            phys_scalars = None
+    if isinstance(phys_scalars, dict):
+        sc = (phys_scalars.get("physics_scalars") or {}).get("scalars") or {}
+        clo = phys_scalars.get("ip_closure") or {}
+        report["checks"]["physics_scalars"] = {
+            "ok": (phys_scalars.get("physics_scalars") or {}).get("ok"),
+            "q95": sc.get("q95"),
+            "q0": sc.get("q0"),
+            "beta_n": sc.get("beta_n"),
+            "li": sc.get("li"),
+            "ip_A": sc.get("ip_A"),
+            "ip_closure_ok": clo.get("ok"),
+            "ip_closure_rel_pct": clo.get("rel_pct"),
+        }
+        # vertical-stability flag needs passive status (science_audit), so it is
+        # evaluated here rather than at compare time where status is unknown.
+        if isinstance(science, dict):
+            from .physics_flags import vertical_stability_flag
+
+            vf = vertical_stability_flag(
+                (phys_scalars.get("physics_scalars") or {}).get("scalars"),
+                passive_status=(science.get("passive_resistivity") or {}).get("status"),
+            )
+            if vf is not None:
+                phys_flags.setdefault("flags", []).append(vf)
+
+    if phys_flags.get("flags") or phys_flags.get("unmeasured"):
+        report["checks"]["physics_flags"] = {
+            "n_flags": len(phys_flags.get("flags") or []),
+            "n_unmeasured": len(phys_flags.get("unmeasured") or []),
+            "evaluated": phys_flags.get("evaluated"),
+            "unmeasured": phys_flags.get("unmeasured"),
+        }
+        for fl in phys_flags.get("flags") or []:
+            if fl.get("severity") == "yellow":
+                report["warnings"].append(f"physics_flag:{fl.get('flag')}")
+
     # ADR-006: GSFit live peer awaiting or incomplete → YELLOW (not red unless require)
     gsfit_json = run_dir / "08_gsfit" / "GSFIT.json"
     if gsfit_json.is_file():

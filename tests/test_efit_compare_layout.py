@@ -289,6 +289,52 @@ def test_forward_replay_scorecard_uses_matched_drive(tmp_path: Path) -> None:
             def psi(self):
                 return self.plasma_psi * 2.0
 
+            # A1 physics-scalar method surface (freegs4e.Equilibrium API)
+            def q(self, psinorm):
+                return np.linspace(1.0, 2.5, len(psinorm))
+
+            def plasmaCurrent(self):
+                return 6.15e5
+
+            def normalised_total_Beta(self):
+                return 2.1
+
+            def internalInductance1(self):
+                return 0.5
+
+            def internalInductance2(self):
+                return 0.6
+
+            def internalInductance3(self):
+                return 0.7
+
+            def internalInductance4(self):
+                return 0.8
+
+            def internalInductance5(self):
+                return 0.9
+
+            def effectiveElongation(self):
+                return 1.62
+
+            def geometricElongation(self):
+                return 1.55
+
+            def minorRadius(self):
+                return 0.35
+
+            def aspectRatio(self):
+                return 3.0
+
+            def plasmaVolume(self):
+                return 18.0
+
+            def Rmagnetic(self):
+                return 0.95
+
+            def Zmagnetic(self):
+                return 0.0
+
         return {"ok": True, "converged": True, "eq": _Eq()}
 
     fwd = run_efit_forward_replay(
@@ -329,6 +375,25 @@ def test_forward_replay_scorecard_uses_matched_drive(tmp_path: Path) -> None:
     rin = next(r for r in (rep.shape_scorecard or {})["rows"] if r["quantity"] == "R_in_midplane")
     assert rin["freegsnke"] is not None
     assert abs(float(rin["freegsnke"]) - float(np.min(rr[np.abs(zz) <= 0.05]))) < 0.05
+
+    # A1: physics rows filled from the solved equilibrium (not left None)
+    rows = {r["quantity"]: r for r in (rep.shape_scorecard or {}).get("rows", [])}
+    assert rows["q95"]["freegsnke"] == pytest.approx(2.4318181, abs=1e-5)
+    assert rows["ip_A"]["freegsnke"] == pytest.approx(6.15e5)
+    assert rows["li"]["freegsnke"] == pytest.approx(0.7)
+    # A2: closure rides in the scorecard; measured ip.csv at t=0.3 is 6.1e5
+    closure = (rep.shape_scorecard or {}).get("ip_closure") or {}
+    assert closure.get("ok") is True
+    assert closure.get("ip_measured_A") == pytest.approx(6.1e5)
+    # A3: report-only flags written and attached
+    assert rep.physics_flags is not None
+    flags_file = run / "04_efit_compare" / "physics_flags.json"
+    assert flags_file.is_file()
+    flags_payload = json.loads(flags_file.read_text(encoding="utf-8"))
+    assert "greenwald" in " ".join(flags_payload["unmeasured"])
+    assert "q95" in flags_payload["evaluated"]
+    # no yellow flags for this healthy fake: q95~2.43, ip closure 0.8%
+    assert [f for f in flags_payload["flags"] if f["severity"] == "yellow"] == []
 
 
 def test_finalize_shot_layout_moves(tmp_path: Path) -> None:

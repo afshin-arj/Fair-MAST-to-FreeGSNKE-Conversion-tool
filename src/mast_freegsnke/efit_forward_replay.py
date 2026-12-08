@@ -127,6 +127,7 @@ def run_efit_forward_replay(
 ) -> Dict[str, Any]:
     """Forward GS at ``t_s``; persist LCFS/shape under ``04_efit_compare/forward_replay/``."""
     from .freegsnke_lcfs import lcfs_arrays_from_eq, persist_lcfs_from_eq, write_freegsnke_lcfs_csv
+    from .physics_scalars import extract_physics_scalars, ip_closure
     from .planner_picard import load_grid_and_solver, solve_forward_gs_at_currents
     from .shape_scorecard import extract_freegsnke_shape_targets, shape_from_lcfs_polyline
 
@@ -249,6 +250,112 @@ def run_efit_forward_replay(
             shape = extract_freegsnke_shape_targets(eq)
         except Exception:
             shape = shape_from_lcfs_polyline(lc[0], lc[1])
+
+    # A1/A2: physics scalars + Ip closure — derived from the solved equilibrium
+    # (or the venv-solve subprocess payload); never invented.
+    phys = None
+    if eq is not None:
+        try:
+            phys = extract_physics_scalars(eq)
+        except Exception as e:  # noqa: BLE001
+            report["notes"].append(f"physics_scalars_failed:{type(e).__name__}:{e}")
+    if phys is None and isinstance(gs.get("physics_scalars"), dict):
+        phys = gs["physics_scalars"]
+    if phys is not None:
+        report["physics_scalars"] = phys
+        report["ip_closure"] = ip_closure(
+            eq_ip_A=(phys.get("scalars") or {}).get("ip_A"),
+            measured_ip_A=float(Ip),
+            t_s=float(t_s),
+        )
+        try:
+            _ps_path = out / "physics_scalars.json"
+            _ps_path.write_text(
+                json.dumps(
+                    {"physics_scalars": phys, "ip_closure": report["ip_closure"]},
+                    indent=2,
+                    default=str,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            report["files"].append(str(_ps_path.as_posix()))
+        except Exception as e:  # noqa: BLE001
+            report["notes"].append(f"physics_scalars_write_warn:{type(e).__name__}:{e}")
+
+    # A5: authority-gated input-uncertainty -> KPI error budget.
+    # Shipped authority is awaiting_authority => honest soft-skip (no solves).
+    try:
+        from .uncertainty_propagation import (
+            load_uncertainty_authority,
+            propagate,
+            resolve_authority_path,
+            snapshot_authority,
+        )
+
+        _uauth_path = resolve_authority_path(inputs, repo_root)
+        if _uauth_path is not None:
+            _uauth = load_uncertainty_authority(_uauth_path)
+            _base_inputs: Dict[str, float] = {
+                "paxis": float(knobs["paxis"]),
+                "fvac": float(knobs["fvac"]),
+                "alpha_m": float(knobs["alpha_m"]),
+                "alpha_n": float(knobs["alpha_n"]),
+                **{k: float(v) for k, v in currents.items()},
+                "Ip": float(Ip),
+            }
+
+            def _solve_once(sampled: Dict[str, float]) -> Optional[Dict[str, float]]:
+                g2 = solve(
+                    machine_dir=machine_dir,
+                    circuit_order=list(circuits),
+                    currents_A={c: sampled[c] for c in currents},
+                    Ip_A=sampled["Ip"],
+                    profile_knobs={
+                        "paxis": sampled["paxis"],
+                        "fvac": sampled["fvac"],
+                        "alpha_m": sampled["alpha_m"],
+                        "alpha_n": sampled["alpha_n"],
+                    },
+                    grid=grid,
+                    solver_spec=solv,
+                )
+                p2 = g2.get("physics_scalars") if isinstance(g2, dict) else None
+                if not isinstance(p2, dict) and isinstance(g2, dict) and g2.get("eq") is not None:
+                    p2 = extract_physics_scalars(g2["eq"])
+                if not isinstance(p2, dict):
+                    return None
+                s2 = p2.get("scalars") or {}
+                return {
+                    k: float(s2[k])
+                    for k in (
+                        "q95",
+                        "q0",
+                        "beta_n",
+                        "li",
+                        "ip_A",
+                        "elongation_eff",
+                        "minor_radius_m",
+                    )
+                    if s2.get(k) is not None
+                }
+
+            budget = propagate(
+                base_inputs=_base_inputs, authority=_uauth, solve_once=_solve_once
+            )
+            report["uncertainty_budget"] = budget
+            _snap = snapshot_authority(
+                _uauth, out / "uncertainty_authority_snapshot.json", _uauth_path
+            )
+            report["files"].append(str(_snap.as_posix()))
+            if budget.get("status") in ("ok", "all_draws_failed"):
+                _ub = out / "uncertainty_budget.json"
+                _ub.write_text(
+                    json.dumps(budget, indent=2, default=str) + "\n", encoding="utf-8"
+                )
+                report["files"].append(str(_ub.as_posix()))
+    except Exception as e:  # noqa: BLE001
+        report["notes"].append(f"uncertainty_budget_warn:{type(e).__name__}:{e}")
 
     rr, zz = boundary
     lcfs_path = out / "freegsnke_forward_replay_lcfs.csv"
@@ -412,6 +519,7 @@ import numpy as np
 from freegsnke import build_machine, equilibrium_update, GSstaticsolver
 from freegsnke.jtor_update import ConstrainPaxisIp
 from mast_freegsnke.freegsnke_lcfs import lcfs_arrays_from_eq
+from mast_freegsnke.physics_scalars import extract_physics_scalars
 pay = json.loads(Path({str(pay_path)!r}).read_text(encoding="utf-8"))
 md = Path(pay["machine_dir"])
 tokamak = build_machine.tokamak(
@@ -453,6 +561,7 @@ out = {{
     "plasma_psi": np.asarray(eq.plasma_psi, dtype=float),
     "grid": {{"R": np.asarray(eq.R, dtype=float), "Z": np.asarray(eq.Z, dtype=float),
              "nx": int(eq.nx), "ny": int(eq.ny)}},
+    "physics_scalars": extract_physics_scalars(eq),
 }}
 try:
     out["total_psi"] = np.asarray(eq.psi(), dtype=float)

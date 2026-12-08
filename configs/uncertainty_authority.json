@@ -1,0 +1,27 @@
+{
+  "authority_name": "uncertainty_propagation",
+  "authority_version": "1.0.0",
+  "status": "awaiting_authority",
+  "enabled": false,
+  "n_samples": 8,
+  "seed": 0,
+  "uncertainties": {},
+  "examples_not_active": {
+    "paxis": { "rel": 0.05 },
+    "Ip": { "abs": 5000.0 }
+  },
+  "fields": {
+    "status": "ready is required to run; awaiting_authority soft-skips with an honest UNMEASURED report",
+    "enabled": "explicit second gate (status=ready AND enabled=true)",
+    "uncertainties": "flat forward-replay input names -> {\"rel\": frac} or {\"abs\": units}. Values must be cited or engineering-declared; NEVER assume one.",
+    "n_samples": "deterministic sample count (Gaussian draws, seeded)",
+    "seed": "RNG seed — same seed + same inputs => identical budget (law 1)"
+  },
+  "notes": [
+    "GUM-style Type-B input uncertainty -> KPI error budget for the forward-replay",
+    "physics scalars (q95, beta_n, li, ip_A, elongation, minor radius).",
+    "Shipped empty on purpose: no uncertainty is invented. Fill uncertainties with",
+    "cited/engineering-declared values and set status=ready, enabled=true to activate.",
+    "Snapshot: the loaded authority (with sha256) is written next to the budget at use."
+  ]
+}
