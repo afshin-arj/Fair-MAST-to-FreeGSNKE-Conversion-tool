@@ -1,3 +1,38 @@
+## 11.37.0 - Physics program (profile scalars, Ip closure, flags, golden shot, uncertainty) + pre-flight programme screen
+
+### A1 — FreeGSNKE-side physics scalars (profile-level validation)
+- **New** `mast_freegsnke/physics_scalars.py`: `extract_physics_scalars(eq)` derives q0/q95 (`eq.q(psin)` on interior nodes only — psin=0/1 avoided per freegs4e's own warning), beta_N (`normalised_total_Beta`), **all five** freegs4e li definitions (primary `li3`, R_geom-based; convention caveat recorded since the archive's li convention is not cited), Ip (`plasmaCurrent`), effective/geometric elongation, minor radius, aspect ratio, plasma volume, axis position. Every method failure → `None` + `errors` entry (never crashes, never invents); `method_table` traces each number to its formula.
+- **Scorecard fills the old None cells:** `build_shape_scorecard` gained `freegsnke_physics` / `ip_closure` params — `q95`, `elongation`, `minor_radius` rows now carry a FreeGSNKE column; new rows `q0`, `beta_normal`, `li`, `ip_A`. Convention-sensitive rows carry explicit notes; without a payload every FreeGSNKE cell stays null (law 4).
+
+### A2 — Ip force-balance closure
+- `ip_closure(eq_ip_A, measured_ip_A, t_s)`: equilibrium vs measured Ip with delta/rel_pct; missing measured channel → `ok=false` + `measured_ip_unavailable_never_invent` (UNMEASURED, never a silent 0). Forward replay computes it from `eq.plasmaCurrent()` vs `inputs/ip.csv` and persists `04_efit_compare/forward_replay/physics_scalars.json` (also in `FORWARD_REPLAY.json`); the venv-solve subprocess path extracts scalars in-process there too.
+
+### A3 — report-only physics audit flags
+- **New** `mast_freegsnke/physics_flags.py`: declared thresholds (q95<2.0 disruption risk, beta_N>3.5 conservative Troyon, q0<1 sawtooth context, |Ip closure|>10%, elongation>1.4 while passives await ADR-005 → vertical-stability note) — annotations only; they never adjust a solve. Missing inputs land in `unmeasured`, including the always-declared Greenwald gap (no n_e channel wired — UNMEASURED, not 0).
+- Wiring: `run_efit_compare` writes `04_efit_compare/physics_flags.json`; `certify_run_dir` turns yellow flags into `physics_flag:*` warnings, evaluates the vertical flag with science_audit's passive status, and exposes a `checks.physics_scalars` summary (q95/q0/beta_n/li/Ip + closure).
+
+### A4 — golden-shot physics regression
+- **New** `tests/fixtures/golden_shot_30201_scorecard.json` (builder: `scripts/build_golden_fixture.py`): real FAIR-MAST EFIT++ archive inputs + scorecard rows from the local `SHOT/30201` run (run artifacts themselves are not committed). `tests/test_golden_shot_30201.py` (4 tests): schema/provenance, deterministic recompute (rel 1e-9), no-invention check, physics-fill check. Tolerance policy recorded honestly: recompute determinism only — published arXiv:2407.12432 tolerances deliberately **not** transcribed (inventing them would violate law 4); the golden run's achieved deltas (e.g. lcfs_mean_nn 0.153 m) are recorded as facts, not endorsements.
+
+### A5 — authority-gated uncertainty propagation (GUM-style error budget)
+- **New** `mast_freegsnke/uncertainty_propagation.py` + shipped `configs/uncertainty_authority.json` (`status=awaiting_authority`, empty — **no uncertainty is ever assumed**): seeded Gaussian input sampling (`rel`/`abs` per declared field) over the forward-replay drive (knobs, coil currents, Ip) → re-solve → KPI error budget (mean/std/min/max/spread) over the A1 physics scalars. Fail-fast on malformed authority or a declared field missing from the base inputs; failed draws are counted, never hidden; the loaded authority is snapshotted with its source sha256 next to the budget. Default state runs **zero** extra solves and reports an honest `awaiting_authority`.
+
+### B1 — ADR-005 citation hunt: partial numbers found (full text read)
+- Berkery et al. 2021 (PPFC 63 055014, DOI 10.1088/1361-6587/abf230) publishes three **classic-MAST** segment effective resistances (VALEN ↔ loop-voltage calibrated, discharge 23588): VS1U `1.86e-4 Ω` (geometric `1.90e-4`), VS3U `4.17e-5 Ω` (geometric `2.30e-5`), 7U `1.875e-5 Ω`; materials stated as only stainless steel + Inconel. **Path B5 stays blocked** on (i) the other ~15 of 18 segments (EFIT++ namelist / UKAEA memo), (ii) the EFIT-segment-name → FAIR-MAST `pf_passive`-stem crosswalk (must be a documented interpretation, never a silent name match), (iii) graded ρ(T). ADR-005 updated with the numbers table + blocking items; `passive_resistivity` stays `awaiting_authority` (no partial machine).
+
+### Pre-flight programme screen (user knows BEFORE download/solve)
+- **New** `mast_freegsnke/programme_screen.py`: shot-catalogue role → FreeGSNKE suitability **advisories**, fully offline against the declared snapshot. Declared keyword/regex rules, validated over all 722 rows: `plasma_unlikely` / `disruption_focus` warn-tier rules match the **programme title only** (objectives mix day activities — this killed false positives like "Fuel retention experiments"), info-tier rules (`wall_conditioning`, `diagnostic_calibration`, `external_3d_fields` — RMP/error-field/ELM-coil programmes vs the axisymmetric GS assumption) may cite objectives; `analysed_files == 0` warns (Level-2 likely absent); catalogue gaps get `unknown_provenance` instead of a guessed verdict. Tier distribution over the catalogue: 435 plausible, 128 3D-field, 63 plasma-unlikely, 43 conditioning, 40 calibration, 13 disruption.
+- **Report-only:** advisories never flip `suitable` (data availability remains the blocking gate). Wired into `assess_shot_suitability` (`checks.programme_screen` + advisory strings, screen messages ordered before the expectation pack so CLI/interactive print them first), `format_unsuitable_message` (new "Advisories:" section), and the UI shot-role strip (`WARN`/`INFO` badge rows under Programme/Objective, `.shot-role-adv*` styles).
+- **Expectation pack grew two honest FreeGSNKE notes** (ASCII/cp1252-safe): static forward free-boundary GS can have **multiple solutions** on MAST (Pentland et al., Nucl. Fusion 2025, doi:10.1088/1741-4326/adf3cc) — a converged solve is not necessarily unique; and the COCOS-7-like convention (psi in Wb/rad, sigma_Bp=-1) with the GEQDSK cocos flag scaling 2pi only (no sign flips) — straight from the upstream FreeGSNKE README.
+
+### Upstream research (FusionComputingLab/freegsnke + UKAEA open data)
+- Upstream **absorbed freegs4e into freegsnke** (freegs4e repo archived) and released **freegsnke 4.0.0** on PyPI; our `.venv-freegsnke` pins `freegsnke 3.0.1 + freegs4e 0.13.1`. **Known follow-up (not done here):** upgrade to 4.0.0 needs an import-migration pass (we import `freegs4e` in `torax_geometry_export`, `efit_forward_replay` venv script) plus a real-shot smoke solve before pinning.
+- The UKAEA mast-data table carries per-experiment `analysed_files` counts (now used by the screen); 0-file experiments (TS-laser tests, valve/CE-coil tests) are surfaced before any network probe.
+
+### Validate
+- New tests: `tests/test_physics_scalars.py` (21), `tests/test_uncertainty_propagation.py` (10), `tests/test_golden_shot_30201.py` (4), `tests/test_programme_screen.py` (17) + compare-integration assertions in `test_efit_compare_layout.py`.
+- Full suite: **520 passed, 1 skipped** (`python -m pytest -q`). Version **11.37.0**.
+
 ## 11.36.0 - Shot role catalogue (UKAEA programme/objective) + OpenCode skills/agents
 
 ### Shot catalogue (UI)
