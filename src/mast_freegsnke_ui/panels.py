@@ -161,6 +161,20 @@ def shot_role(state: Optional[Dict[str, Any]]) -> Any:
                     ],
                     className="shot-role-meta-row",
                 ),
+                *[
+                    html.Div(
+                        [
+                            html.Span(
+                                str(a.get("severity", "info")).upper(),
+                                className=f"shot-role-adv-badge {a.get('severity', 'info')}",
+                            ),
+                            html.Span(str(a.get("message") or ""), className="shot-role-adv-msg"),
+                        ],
+                        className="shot-role-adv",
+                        **{"data-code": str(a.get("code") or "")},
+                    )
+                    for a in (state.get("advisories") or [])
+                ],
             ],
             className="shot-role shot-role-found",
             title=f"Source: {state.get('source_url') or 'UKAEA Open Data'} (snapshot {state.get('fetched_utc') or '?'})",

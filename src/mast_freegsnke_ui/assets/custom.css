@@ -1871,7 +1871,7 @@ details.fg-section-collapsible:not([open]) > .fg-section-summary::before {
 .empty-kicker-awaiting { color: var(--fg-warn); }
 .empty-kicker-partial { color: var(--fg-accent-2); }
 
-/* Shot role strip — UKAEA Open Data programme/objective under the shot input */
+/* Shot role strip ï¿½ UKAEA Open Data programme/objective under the shot input */
 .shot-role {
   min-height: 0.4rem;
   font-size: 0.74rem;
@@ -1934,6 +1934,35 @@ details.fg-section-collapsible:not([open]) > .fg-section-summary::before {
   text-decoration: none;
 }
 .shot-role-src:hover { text-decoration: underline; }
+/* Pre-flight programme-screen advisories (report-only) */
+.shot-role-adv {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  margin-top: 0.25rem;
+}
+.shot-role-adv-badge {
+  font-family: var(--fg-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0 0.3rem;
+  border-radius: var(--fg-radius-sm);
+  flex: 0 0 auto;
+}
+.shot-role-adv-badge.warn {
+  color: var(--fg-bg2);
+  background: var(--fg-warn);
+}
+.shot-role-adv-badge.info {
+  color: var(--fg-bg2);
+  background: var(--fg-accent);
+}
+.shot-role-adv-msg {
+  font-size: 0.68rem;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
 .shot-role-miss {
   background: var(--fg-bg2);
   border: 1px dashed var(--fg-line-soft);

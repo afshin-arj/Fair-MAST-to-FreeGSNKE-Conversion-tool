@@ -239,12 +239,13 @@ def create_app(
     # Shot catalogue snapshot (UKAEA Open Data programme/objective). Declared local
     # JSON only — never fetched at runtime. Loaded once; failures degrade to an
     # honest "unavailable" state in the shot panel (no invented roles).
+    from mast_freegsnke.programme_screen import screen_shot
     from mast_freegsnke.shot_catalogue import load_catalogue
 
     shot_catalogue = load_catalogue(repo_root / "configs" / "shot_catalogue.json")
 
     def _role_state(raw: Any) -> Any:
-        """Typed/selected shot -> catalogue role state for panels.shot_role()."""
+        """Typed/selected shot -> catalogue role + pre-flight screen state."""
         if not shot_catalogue.ok:
             return {"status": "unavailable", "error": shot_catalogue.error}
         shot = _parse_shot_number(raw)
@@ -264,7 +265,8 @@ def create_app(
                 else ""
             )
             return {"status": "not_found", "shot": shot, "span_label": span}
-        return {"status": "ok", **role}
+        scr = screen_shot(shot, catalogue=shot_catalogue)
+        return {"status": "ok", **role, "tier": scr.tier, "advisories": scr.advisories}
 
     app = dash.Dash(
         __name__,

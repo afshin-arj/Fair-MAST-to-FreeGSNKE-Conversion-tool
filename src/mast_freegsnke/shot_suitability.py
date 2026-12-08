@@ -15,6 +15,7 @@ from .availability import check_groups
 from .config import AppConfig, cache_dir_for_shot
 from .download import BulkDownloader, group_cache_hit
 from .mastapp import MastAppClient
+from .programme_screen import screen_shot
 
 # Distinct from pipeline hard-fail (11) so batch can skip and continue.
 EXIT_UNSUITABLE = 20
@@ -48,6 +49,8 @@ _GIF_EXPECTATION_ADVISORIES = [
     "Forward window defaults to measured PF/Ip (science). Optional solver.forward_window_currents=inverse_dump_currents is a shape DEMO only.",
     "Evolutive stays soft-stop until cited passive resistivity exists (do not invent rho).",
     "After the run, read 01_summary/SUMMARY.md -> Presentation advisories.",
+    "FreeGSNKE static forward free-boundary GS can have MULTIPLE solutions on MAST (Pentland et al., Nucl. Fusion 2025, doi:10.1088/1741-4326/adf3cc) - a converged solve is not necessarily a unique one.",
+    "FreeGSNKE uses a COCOS-7-like convention (psi in Wb/rad, sigma_Bp=-1); its GEQDSK cocos flag scales the 2pi factor only and does not flip signs.",
 ]
 
 
@@ -63,6 +66,10 @@ def format_unsuitable_message(report: ShotSuitability) -> str:
         lines.append("Reasons:")
         for r in report.reasons:
             lines.append(f"  • {r}")
+    if report.advisories:
+        lines.append("Advisories:")
+        for a in report.advisories:
+            lines.append(f"  • {a}")
     if report.hints:
         lines.append("What you can do:")
         for h in report.hints:
@@ -117,6 +124,11 @@ def assess_shot_suitability(
     cache = cache_dir_for_shot(cfg, shot_i)
     checks["cache_dir"] = str(cache).replace("\\", "/")
 
+    # Pre-flight programme screen (offline, report-only — never flips suitable).
+    pscr = screen_shot(shot_i)
+    checks["programme_screen"] = pscr.to_dict()
+    screen_msgs = pscr.messages()
+
     if bool(getattr(cfg, "allow_cache_reuse", True)) and required:
         hits = {g: group_cache_hit(cache, g) for g in required}
         checks["cache_hits"] = hits
@@ -127,7 +139,7 @@ def assess_shot_suitability(
                 suitable=True,
                 checks=checks,
                 hints=[],
-                advisories=list(_GIF_EXPECTATION_ADVISORIES),
+                advisories=[*screen_msgs, *_GIF_EXPECTATION_ADVISORIES],
             )
 
     # MastApp listing (best-effort network)
@@ -158,6 +170,7 @@ def assess_shot_suitability(
             reasons=reasons,
             checks=checks,
             hints=hints,
+            advisories=list(screen_msgs),
         )
 
     # Level-2 S3 discovery for required groups
@@ -210,6 +223,7 @@ def assess_shot_suitability(
             reasons=reasons,
             checks=checks,
             hints=hints,
+            advisories=list(screen_msgs),
         )
 
     checks["decision"] = "mastapp_ok_and_required_groups_present"
@@ -218,5 +232,5 @@ def assess_shot_suitability(
         suitable=True,
         checks=checks,
         hints=[],
-        advisories=list(_GIF_EXPECTATION_ADVISORIES),
+        advisories=[*screen_msgs, *_GIF_EXPECTATION_ADVISORIES],
     )
