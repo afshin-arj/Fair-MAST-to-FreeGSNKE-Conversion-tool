@@ -235,6 +235,37 @@ def create_app(
 
     manager = run_manager or RunManager()
     assets_path = str(Path(__file__).resolve().parent / "assets")
+
+    # Shot catalogue snapshot (UKAEA Open Data programme/objective). Declared local
+    # JSON only — never fetched at runtime. Loaded once; failures degrade to an
+    # honest "unavailable" state in the shot panel (no invented roles).
+    from mast_freegsnke.shot_catalogue import load_catalogue
+
+    shot_catalogue = load_catalogue(repo_root / "configs" / "shot_catalogue.json")
+
+    def _role_state(raw: Any) -> Any:
+        """Typed/selected shot -> catalogue role state for panels.shot_role()."""
+        if not shot_catalogue.ok:
+            return {"status": "unavailable", "error": shot_catalogue.error}
+        shot = _parse_shot_number(raw)
+        if shot is None:
+            s = str(raw or "").strip()
+            return {"status": "typing"} if s else {"status": "empty"}
+        # MAST shots are 5 digits (catalogue spans 19031–30473); shorter input is
+        # still being typed — do not report a miss for a partial number.
+        digits = str(raw or "").strip().replace(",", "")
+        if digits.isdigit() and len(digits) < 5:
+            return {"status": "typing"}
+        role = shot_catalogue.describe(shot)
+        if role is None:
+            span = (
+                f"catalogue covers {shot_catalogue.shot_min}–{shot_catalogue.shot_max}"
+                if shot_catalogue.shot_min is not None
+                else ""
+            )
+            return {"status": "not_found", "shot": shot, "span_label": span}
+        return {"status": "ok", **role}
+
     app = dash.Dash(
         __name__,
         external_stylesheets=[dbc.themes.CYBORG],
@@ -347,6 +378,11 @@ def create_app(
                                                 ),
                                             ],
                                             className="mb-1",
+                                        ),
+                                        html.Div(
+                                            id="shot-role",
+                                            children=panels.shot_role(None),
+                                            className="mb-2",
                                         ),
                                         html.Div(
                                             "Type any MAST shot here, then Open or Reconstruct. New shots need Reconstruct.",
@@ -727,6 +763,18 @@ def create_app(
         if picker_val is None:
             return no_update, no_update, no_update, no_update, no_update, no_update, no_update
         return _open_shot(int(picker_val))
+
+    @app.callback(
+        Output("shot-role", "children"),
+        Input("shot-input", "value"),
+        Input("shot-picker", "value"),
+        prevent_initial_call=True,
+    )
+    def on_shot_role(input_val, picker_val):
+        """Show the catalogue programme/objective as soon as a shot is typed or picked."""
+        # Prefer the typed field; fall back to the library picker.
+        raw = input_val if (input_val is not None and str(input_val).strip()) else picker_val
+        return panels.shot_role(_role_state(raw))
 
     @app.callback(
         Output("run-alert", "children", allow_duplicate=True),

@@ -1870,3 +1870,76 @@ details.fg-section-collapsible:not([open]) > .fg-section-summary::before {
 .empty-kicker-failed { color: var(--fg-fail); }
 .empty-kicker-awaiting { color: var(--fg-warn); }
 .empty-kicker-partial { color: var(--fg-accent-2); }
+
+/* Shot role strip — UKAEA Open Data programme/objective under the shot input */
+.shot-role {
+  min-height: 0.4rem;
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+.shot-role-typing {
+  color: var(--fg-faint);
+  font-size: 0.72rem;
+}
+.shot-role-found {
+  background: var(--fg-bg2);
+  border: 1px solid var(--fg-line-soft);
+  border-left: 3px solid var(--fg-accent);
+  border-radius: var(--fg-radius-sm);
+  padding: 0.45rem 0.6rem 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+.shot-role-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: baseline;
+}
+.shot-role-kicker {
+  flex: 0 0 auto;
+  font-family: var(--fg-mono);
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-faint);
+  min-width: 4.6rem;
+}
+.shot-role-kicker.fail { color: var(--fg-fail); }
+.shot-role-kicker.warn { color: var(--fg-warn); }
+.shot-role-programme {
+  color: var(--fg-ink);
+  font-weight: 600;
+}
+.shot-role-objective {
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.shot-role-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin-top: 0.1rem;
+}
+.shot-role-meta {
+  font-family: var(--fg-mono);
+  font-size: 0.66rem;
+  color: var(--fg-faint);
+}
+.shot-role-src {
+  font-size: 0.66rem;
+  color: var(--fg-accent);
+  text-decoration: none;
+}
+.shot-role-src:hover { text-decoration: underline; }
+.shot-role-miss {
+  background: var(--fg-bg2);
+  border: 1px dashed var(--fg-line-soft);
+  border-radius: var(--fg-radius-sm);
+  padding: 0.4rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}

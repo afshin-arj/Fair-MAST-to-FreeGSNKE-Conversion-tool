@@ -106,6 +106,92 @@ def shot_dossier(
     )
 
 
+def shot_role(state: Optional[Dict[str, Any]]) -> Any:
+    """Programme/Objective strip for the shot control panel.
+
+    ``state`` comes from :func:`mast_freegsnke.shot_catalogue` via the app callback:
+      * ``{"status": "ok", ...}``      — show the catalogue role (programme, objective, date, range)
+      * ``{"status": "not_found"}``    — shot is outside every listed range (honest miss)
+      * ``{"status": "unavailable"}``  — snapshot missing/invalid (honest miss, reason shown)
+      * ``None`` / ``{"status": "empty"}`` — nothing typed yet → render nothing.
+    Never invents a role: only the declared snapshot is consulted.
+    """
+    html, _, _ = _require()
+    st = (state or {}).get("status") or "empty"
+    if st == "empty":
+        return html.Div(className="shot-role")
+    if st == "typing":
+        return html.Div(
+            html.Span("Enter the full shot number to see its programme & objective.", className="shot-role-typing"),
+            className="shot-role",
+        )
+    if st == "ok":
+        programme = str(state.get("programme") or "").strip()
+        objective = str(state.get("objective") or "").strip()
+        date = str(state.get("date") or "").strip()
+        rng = f"{state.get('shot_start')}–{state.get('shot_end')}"
+        meta_bits = [b for b in (date, f"shots {rng}" if state.get("shot_start") is not None else "") if b]
+        return html.Div(
+            [
+                html.Div(
+                    [
+                        html.Span("Programme", className="shot-role-kicker"),
+                        html.Span(programme or "(no programme listed)", className="shot-role-programme"),
+                    ],
+                    className="shot-role-line",
+                ),
+                html.Div(
+                    [
+                        html.Span("Objective", className="shot-role-kicker"),
+                        html.Span(objective or "(no objective listed)", className="shot-role-objective"),
+                    ],
+                    className="shot-role-line",
+                ),
+                html.Div(
+                    [
+                        html.Span(" · ".join(meta_bits), className="shot-role-meta"),
+                        html.A(
+                            "UKAEA Open Data",
+                            href=str(state.get("source_url") or ""),
+                            target="_blank",
+                            className="shot-role-src",
+                        )
+                        if state.get("source_url")
+                        else None,
+                    ],
+                    className="shot-role-meta-row",
+                ),
+            ],
+            className="shot-role shot-role-found",
+            title=f"Source: {state.get('source_url') or 'UKAEA Open Data'} (snapshot {state.get('fetched_utc') or '?'})",
+        )
+    if st == "not_found":
+        span = state.get("span_label") or ""
+        return html.Div(
+            [
+                html.Span("No catalogue entry", className="shot-role-kicker fail"),
+                html.Span(
+                    f"Shot {state.get('shot')} is not covered by the MAST programme catalogue"
+                    + (f" ({span})." if span else ".")
+                    + " UKAEA lists no programme/objective for it.",
+                    className="shot-role-objective",
+                ),
+            ],
+            className="shot-role shot-role-miss",
+        )
+    # unavailable / invalid snapshot
+    return html.Div(
+        [
+            html.Span("Catalogue unavailable", className="shot-role-kicker warn"),
+            html.Span(
+                str(state.get("error") or "shot catalogue snapshot could not be loaded."),
+                className="shot-role-objective",
+            ),
+        ],
+        className="shot-role shot-role-miss",
+    )
+
+
 def overview_quick_links(shot: int, run_dir: Path) -> Any:
     """Four primary opens — detail lives on Residuals / EFIT / Authorities / Files."""
     html, _, _ = _require()
