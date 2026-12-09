@@ -76,6 +76,13 @@ def main(argv=None) -> int:
     c.add_argument("--shot", type=int, required=True)
     c.add_argument("--config", type=str, required=True)
 
+    prev = sub.add_parser(
+        "preview",
+        help="Offline execution preview: RUN/SOFT_SKIP/BLOCKED forecast from declared authorities (no network, no solve)",
+    )
+    prev.add_argument("--shot", type=int, required=True)
+    prev.add_argument("--config", type=str, default="configs/default.json")
+
     wcmd = sub.add_parser("window", help="Infer formed-plasma time window from run inputs")
     wcmd.add_argument("--shot", type=int, required=True)
     wcmd.add_argument("--config", type=str, required=True)
@@ -758,6 +765,13 @@ def main(argv=None) -> int:
         )
         print(json.dumps(out, indent=2, sort_keys=True))
         return 0 if out.get("ok") else 6
+
+    if args.cmd == "preview":
+        from .execution_preview import build_execution_preview, format_execution_preview
+
+        plan = build_execution_preview(cfg, int(args.shot), cwd=Path.cwd())
+        print(format_execution_preview(plan))
+        return 0
 
     if args.cmd == "check":
         client = MastAppClient(base_url=cfg.mastapp_base_url)
