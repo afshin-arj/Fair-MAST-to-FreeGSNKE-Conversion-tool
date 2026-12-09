@@ -1,3 +1,16 @@
+## 11.38.1 - CI green: hermetic launcher/preview tests (no host-tooling dependency)
+
+### Why
+- The first CI run (ci#1, `84fc0a6`) failed: **12 tests** passed on the dev machine but failed on a clean runner, because the interactive-launcher flow tests and one preview test let the *host environment* (s5cmd, `.venv-freegsnke`, resolvable calibration paths) decide their outcome instead of the behavior under test.
+
+### Fix (tests only — no production code changed)
+- `tests/test_interactive_launcher.py`, `tests/test_p1_p2_hardening.py`, `tests/test_shot_suitability.py`: new autouse `_hermetic_preflight` fixture patches `interactive_run._preflight_shot_only` to report a clean environment. The real fail-fast preflight stays covered directly in `test_preflight.py`; these tests verify the prompt → assess → dispatch flow only.
+- `tests/test_execution_preview.py`: autouse `_clean_env` fixture pins `collect_happy_path_failures` to `[]` so stage forecasts are deterministic on any checkout; the env-failure path is now covered **explicitly** by the new `test_preview_preflight_blocks_on_env_failures` (s5cmd/venv missing → preflight `BLOCKED`, `freegsnke_solve` `BLOCKED`, `env_failures` echoed).
+- Verified by running the full suite in a **fresh `git clone`** of the shipped tree (no `data_cache/`, no `SHOT/`, no `.venv-freegsnke`, no `tools/`) — the exact clean-runner state CI sees.
+
+### Validate
+- Fresh clone: **537 passed, 6 skipped** (the 6 skips are the honest `skipif` guards on local-only data). Dev machine: **542 passed, 1 skipped**. Version **11.38.1**.
+
 ## 11.38.0 - Tier-1 hardening: CI gate, offline execution preview, Greenwald density, published validation reference
 
 ### CI gate (new)

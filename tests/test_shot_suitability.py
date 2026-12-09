@@ -18,6 +18,17 @@ from mast_freegsnke import interactive_run
 REPO = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_preflight(monkeypatch) -> None:
+    """Suitability-flow tests must not depend on host tooling.
+
+    The real preflight (s5cmd / .venv-freegsnke gate) is covered in
+    ``test_preflight.py``; here we only test prompt -> assess -> dispatch,
+    so the gate reports a clean environment on any checkout (CI included).
+    """
+    monkeypatch.setattr(interactive_run, "_preflight_shot_only", lambda cfg, cwd: None)
+
+
 def _cfg(tmp_path: Path, **over) -> AppConfig:
     kw = dict(
         mastapp_base_url="https://example.invalid/json",

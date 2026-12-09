@@ -16,6 +16,19 @@ from mast_freegsnke import interactive_run
 REPO = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_preflight(monkeypatch) -> None:
+    """Keep launcher-flow tests independent of the host machine.
+
+    ``_preflight_shot_only`` gates on s5cmd / .venv-freegsnke presence (the
+    real fail-fast behavior is covered directly in ``test_preflight.py``).
+    These tests verify the prompt -> assess -> dispatch flow only, so the
+    gate must report a clean environment regardless of checkout state
+    (fresh clone / CI runner without local tooling).
+    """
+    monkeypatch.setattr(interactive_run, "_preflight_shot_only", lambda cfg, cwd: None)
+
+
 @pytest.mark.parametrize(
     "raw,expected",
     [

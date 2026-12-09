@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
+import pytest
+
 from mast_freegsnke.config import AppConfig
 from mast_freegsnke.execution_preview import (
     VALID_STATUSES,
@@ -20,6 +22,20 @@ from mast_freegsnke.execution_preview import (
 REPO = Path(__file__).resolve().parents[1]
 
 VALID = set(VALID_STATUSES)
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch) -> None:
+    """Preview tests are env-independent by construction.
+
+    Host tooling (s5cmd, .venv-freegsnke) must not change stage forecasts —
+    the env-failure -> BLOCKED path is exercised explicitly in
+    ``test_preview_preflight_blocks_on_env_failures`` below.
+    """
+    monkeypatch.setattr(
+        "mast_freegsnke.execution_preview.collect_happy_path_failures",
+        lambda cfg, cwd=None: [],
+    )
 
 
 def _cfg(tmp_path: Path, **over: Any) -> AppConfig:
@@ -118,6 +134,22 @@ def test_preview_is_json_serializable() -> None:
     cfg = AppConfig.load(REPO / "configs" / "default.json")
     plan = build_execution_preview(cfg, 30201, cwd=REPO)
     json.dumps(plan)
+
+
+def test_preview_preflight_blocks_on_env_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fail-fast forecast: host preflight failures block preflight AND the solve."""
+    monkeypatch.setattr(
+        "mast_freegsnke.execution_preview.collect_happy_path_failures",
+        lambda cfg, cwd=None: ["s5cmd not found", "freegsnke_python not found"],
+    )
+    cfg = AppConfig.load(REPO / "configs" / "default.json")
+    plan = build_execution_preview(cfg, 30201, cwd=REPO)
+    assert plan["env_failures"] == ["s5cmd not found", "freegsnke_python not found"]
+    assert _stage(plan, "preflight")["status"] == "BLOCKED"
+    assert "s5cmd not found" in _stage(plan, "preflight")["reason"]
+    assert _stage(plan, "freegsnke_solve")["status"] == "BLOCKED"
 
 
 def test_format_preview_is_ascii_and_names_statuses() -> None:

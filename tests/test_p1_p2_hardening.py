@@ -26,6 +26,20 @@ from mast_freegsnke.download import (
 REPO = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_preflight(monkeypatch) -> None:
+    """Interactive-batch tests must not depend on host tooling.
+
+    The real preflight (s5cmd / .venv-freegsnke gate) is covered in
+    ``test_preflight.py``; these tests verify the batch flow and status
+    output only, so the gate reports a clean environment on any checkout
+    (fresh clone / CI included).
+    """
+    from mast_freegsnke import interactive_run
+
+    monkeypatch.setattr(interactive_run, "_preflight_shot_only", lambda cfg, cwd: None)
+
+
 # ---------------------------------------------------------------------------
 # Item 1: launcher install hygiene
 # ---------------------------------------------------------------------------
