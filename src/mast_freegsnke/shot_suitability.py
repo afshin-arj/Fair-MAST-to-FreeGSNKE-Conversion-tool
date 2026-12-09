@@ -129,6 +129,23 @@ def assess_shot_suitability(
     checks["programme_screen"] = pscr.to_dict()
     screen_msgs = pscr.messages()
 
+    # #6: evidence-based cohort thresholds (declared; report-only — never flips
+    # suitable). Absent thresholds file => honest not_activated, zero claims.
+    try:
+        from .cohort_validation import assess_cohort_for_shot
+
+        cohort_check, cohort_advs = assess_cohort_for_shot(
+            cfg, shot_i, repo_root=repo_root
+        )
+    except Exception as e:  # noqa: BLE001
+        cohort_check, cohort_advs = {
+            "status": "error",
+            "error": f"{type(e).__name__}: {e}",
+        }, []
+    checks["cohort_validation"] = cohort_check
+    # advisories ride as plain strings (same contract as pscr.messages()).
+    cohort_msgs = [f"{a['code']}: {a['message']}" for a in cohort_advs]
+
     if bool(getattr(cfg, "allow_cache_reuse", True)) and required:
         hits = {g: group_cache_hit(cache, g) for g in required}
         checks["cache_hits"] = hits
@@ -139,7 +156,7 @@ def assess_shot_suitability(
                 suitable=True,
                 checks=checks,
                 hints=[],
-                advisories=[*screen_msgs, *_GIF_EXPECTATION_ADVISORIES],
+                advisories=[*screen_msgs, *cohort_msgs, *_GIF_EXPECTATION_ADVISORIES],
             )
 
     # MastApp listing (best-effort network)
@@ -170,7 +187,7 @@ def assess_shot_suitability(
             reasons=reasons,
             checks=checks,
             hints=hints,
-            advisories=list(screen_msgs),
+            advisories=[*screen_msgs, *cohort_msgs],
         )
 
     # Level-2 S3 discovery for required groups
@@ -223,7 +240,7 @@ def assess_shot_suitability(
             reasons=reasons,
             checks=checks,
             hints=hints,
-            advisories=list(screen_msgs),
+            advisories=[*screen_msgs, *cohort_msgs],
         )
 
     checks["decision"] = "mastapp_ok_and_required_groups_present"
@@ -232,5 +249,5 @@ def assess_shot_suitability(
         suitable=True,
         checks=checks,
         hints=[],
-        advisories=[*screen_msgs, *_GIF_EXPECTATION_ADVISORIES],
+        advisories=[*screen_msgs, *cohort_msgs, *_GIF_EXPECTATION_ADVISORIES],
     )

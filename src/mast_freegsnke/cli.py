@@ -83,6 +83,42 @@ def main(argv=None) -> int:
     prev.add_argument("--shot", type=int, required=True)
     prev.add_argument("--config", type=str, default="configs/default.json")
 
+    coh = sub.add_parser(
+        "cohort",
+        help="Cohort validation study: aggregate measured FreeGSNKE-vs-EFIT++ disagreement across local runs",
+    )
+    coh.add_argument("--config", type=str, default="configs/default.json")
+    coh.add_argument(
+        "--runs-dir",
+        type=str,
+        default=None,
+        help="Runs directory to scan (default: config runs_dir, e.g. SHOT)",
+    )
+    coh.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="Report path (default: <runs-dir>/cohort_validation_report.json)",
+    )
+    coh.add_argument(
+        "--emit-thresholds",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="Activate this cohort as declared cohort_thresholds for the preflight screen",
+    )
+    coh.add_argument(
+        "--min-shots",
+        type=int,
+        default=10,
+        help="Activation floor recorded in the thresholds file (default 10)",
+    )
+    coh.add_argument(
+        "--allow-small-cohort",
+        action="store_true",
+        help="Override the activation floor (the override is recorded in the file)",
+    )
+
     wcmd = sub.add_parser("window", help="Infer formed-plasma time window from run inputs")
     wcmd.add_argument("--shot", type=int, required=True)
     wcmd.add_argument("--config", type=str, required=True)
@@ -771,6 +807,48 @@ def main(argv=None) -> int:
 
         plan = build_execution_preview(cfg, int(args.shot), cwd=Path.cwd())
         print(format_execution_preview(plan))
+        return 0
+
+    if args.cmd == "cohort":
+        from .cohort_validation import (
+            CohortError,
+            build_cohort_report,
+            discover_cohort_runs,
+            emit_cohort_thresholds,
+            format_cohort_report,
+            load_shot_metrics,
+            write_cohort_report,
+        )
+
+        runs_dir = Path(args.runs_dir) if args.runs_dir else Path(cfg.runs_dir)
+        entries = discover_cohort_runs(runs_dir)
+        metrics = []
+        skipped = []
+        for e in entries:
+            try:
+                metrics.append(load_shot_metrics(e["run_dir"], shot=e["shot"]))
+            except CohortError as ex:
+                skipped.append({"shot": e["shot"], "reason": str(ex)})
+        report = build_cohort_report(metrics, runs_dir=runs_dir, skipped=skipped)
+        out_path = (
+            Path(args.out) if args.out else runs_dir / "cohort_validation_report.json"
+        )
+        write_cohort_report(report, out_path)
+        print(format_cohort_report(report))
+        print(f"[OK] cohort report: {out_path}")
+        if args.emit_thresholds:
+            try:
+                p = emit_cohort_thresholds(
+                    report,
+                    Path(args.emit_thresholds),
+                    source_report=out_path,
+                    min_shots=int(args.min_shots),
+                    allow_small_cohort=bool(args.allow_small_cohort),
+                )
+            except CohortError as ex:
+                print(f"[FAIL] {ex}")
+                return 2
+            print(f"[OK] cohort thresholds activated: {p} (the screen now cites this file)")
         return 0
 
     if args.cmd == "check":

@@ -1,6 +1,6 @@
 # Fair-MAST → FreeGSNKE — User Manual
 
-**Version:** 11.38.1  
+**Version:** 11.39.0  
 **Audience:** fusion researchers, data engineers, and reviewers who need a shot-only, authority-bound path from classic MAST Level-2 data to FreeGSNKE reconstructions  
 **North star:** enter a MAST shot number; everything else is automatic  
 
@@ -277,6 +277,8 @@ Authorities are the scientific “constitution” of a run. Defaults live under 
 | `passive_resistivity.json` | Cited ρ for Path B5 (awaiting until cited) |
 | `efit_compare_authority.json` | Archive compare gates |
 | `gsfit_authority.json` | GSFit peer gates (ADR-006) |
+| `uniqueness_authority.json` | Forward-solve basin sweep (perturbed restarts + root-discrimination tolerances) |
+| `cohort_thresholds.json` | Activated cohort disagreement thresholds (absent until `cohort --emit-thresholds`) |
 | `execution` via `default.json` | Timeouts, modes, GIF settings, cache |
 
 **Validation helpers**
@@ -349,6 +351,32 @@ Annex plots and gap labels (bias, RI, L dI/dt, same-sign honesty) live under pla
 
 `compare_efit_archive: true` compares FreeGSNKE outputs to FAIR-MAST Level-2 **archived** EFIT++ fields. This is Windows-friendly insight, **not** a live EFIT++ / Py-EFIT / efit-ai run (ADR-003 rejects those on the happy path).
 
+### Forward-solve uniqueness (basin sweep)
+
+Inside the forward replay, the baseline solve is **re-run from each declared perturbed initial guess** (`configs/uniqueness_authority.json`, active by default: 2 probes). If the converged roots disagree beyond the declared root-discrimination tolerances, certify warns `forward_solution_nonunique`; if a perturbed start fails to converge, it warns `forward_solution_uniqueness_inconclusive`. This turns "which root did the solver pick?" into a measured answer instead of a blind spot.
+
+- Perturbation and tolerances are **declared method parameters** (execution numerics in JSON), not metrology — edit them deliberately in the authority.
+- Cost: `len(perturbations)` extra solves per forward replay. Set `enabled: false` for zero extra solves (the preview shows `OFF`).
+- Malformed authority → blocking error (fail fast). Snapshot with sha256 is written next to `uniqueness_sweep.json`.
+
+### Cohort validation study (evidence-based thresholds)
+
+Once several shots have `04_efit_compare` products, aggregate their **measured** disagreement:
+
+```bash
+mast-freegsnke cohort --runs-dir SHOT --config configs/default.json
+```
+
+Writes `SHOT/cohort_validation_report.json`: per-quantity `n` / median / rmse / max_abs / p95_abs of |FreeGSNKE − EFIT++| plus the LCFS nearest-neighbour distance, each with source sha256 provenance. Nothing is re-solved; a missing row is a missing row (honest `n`), never a zero.
+
+The report only **proposes** thresholds (cohort p95). To activate them for the preflight screen:
+
+```bash
+mast-freegsnke cohort --runs-dir SHOT --emit-thresholds configs/cohort_thresholds.json
+```
+
+Activation refuses cohorts below `--min-shots` (default 10) unless `--allow-small-cohort` is passed — and the override is recorded in the emitted file. Once activated, the suitability gate adds a **report-only** advisory (`cohort_disagreement_exceeds`) citing the cohort sha when a shot's already-measured disagreement exceeds a declared threshold. It never flips a shot unsuitable.
+
 ### GSFit (ADR-006)
 
 `execute_gsfit: true` runs an authority-gated **live peer** scaffold. Until calibration factors and Green’s functions are cited, the stage **soft-skips** and records awaiting status. Empty peer folders with clear notes beat invented metrology.
@@ -398,6 +426,8 @@ Core happy-path commands:
 | `doctor` | Environment prerequisites |
 | `check` | Level-2 group availability (no download) |
 | `run` | Full pipeline (`--shot` or `--shots`) |
+| `preview` | Offline stage forecast (RUN/SOFT_SKIP/BLOCKED/OFF, no network, no solve) |
+| `cohort` | Cohort validation: aggregate measured FreeGSNKE-vs-EFIT++ disagreement (`--emit-thresholds` activates screen thresholds) |
 | `ui` | Dash UI |
 | `window` / `windowqc` / `consensus` | Recompute window / QC / multi-signal consensus |
 | `plan` | Planner-focused entry (see `--help`) |

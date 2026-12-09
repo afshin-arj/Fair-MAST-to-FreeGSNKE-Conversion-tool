@@ -1,3 +1,20 @@
+## 11.39.0 - Tier-2 science hardening: forward-solve uniqueness basin sweep (#5) + cohort validation study (#6)
+
+### #5 — Forward-solve uniqueness basin sweep (measured root discrimination)
+- **New** `mast_freegsnke/uniqueness_sweep.py`: re-runs the forward solve from each **declared perturbed initial guess** (`configs/uniqueness_authority.json`, shipped **active**: 2 probes at 2% of the `mu0*|Ip|/(2*pi)` flux scale, signs `+1`/`-1` on modes (1,1)/(2,1)). Divergent converged roots beyond the declared root-discrimination tolerances → certify warning `forward_solution_nonunique`; a perturbed start that fails to converge → `forward_solution_uniqueness_inconclusive` (sweep `inconclusive`). Reuses A5's polyline machinery (`polyline_mean_nearest_distance_m`) for LCFS comparison; KPI deltas compare Ip/q95/beta_N/R_out/Z_out/X_out when present.
+- **Authority, not convention**: perturbation pattern, relative amplitude and tolerances are JSON (`uniqueness_authority.json`, resolve order `inputs/` → repo `configs/` → package `configs/`), snapshotted with sha256 next to `uniqueness_sweep.json`. Tolerances are **root-discrimination method parameters** (execution numerics), explicitly not metrology. Malformed authority → blocking error (law 3); `enabled: false` → zero extra solves and preview `OFF`; compare-off runs never pay the cost (preview gates the stage on `compare_efit_archive`).
+- **Wired through**: `planner_picard.solve_forward_gs_at_currents(psi_perturbation=...)` (perturbs the equilibrium after construction, before Picard), `efit_forward_replay` venv payload + script (sweep runs after the A5 block), `certify` warnings + `checks.forward_solution_uniqueness`, `execution_preview` stage `uniqueness_sweep` (RUN/OFF/BLOCKED). LCFS arrays are compared but stripped from the JSON report (shapes are evidence, not payloads).
+- A5 counter tests stay exact via opt-out: replay fixtures write `inputs/uniqueness_authority.json` with `enabled=false`.
+
+### #6 — Cohort validation study: evidence-based suitability thresholds
+- **New** `mast_freegsnke/cohort_validation.py` + CLI `mast-freegsnke cohort`: aggregates the **measured** FreeGSNKE-vs-archived-EFIT++ disagreement already on disk (`04_efit_compare/shape_scorecard.json` per shot — nothing re-solved) into `cohort_validation_report.json`: per-quantity `n` / mean / median / rmse / max_abs / p95_abs of |delta| plus the LCFS nearest-neighbour distance, `values_by_shot`, source sha256 per file, skipped runs with reasons. Missing rows are missing (honest `n`), never zero; report is byte-deterministic (no timestamps, sorted keys) and the ASCII table is cp1252-safe.
+- **Activation is explicit**: the report only *proposes* thresholds (`proposed_not_activated`, cohort p95). `cohort --emit-thresholds PATH` activates them, refusing cohorts below `--min-shots` (default 10) unless `--allow-small-cohort` — and the override is recorded in the emitted `cohort_thresholds.json` along with the source-report sha256. No `configs/cohort_thresholds.json` is shipped.
+- **Screen check is report-only**: `assess_shot_suitability` gains `checks.cohort_validation` (`not_activated` / `invalid` / `activated_no_measured_data` / `measured`) and `cohort_disagreement_exceeds` advisories citing the cohort sha and `k` — it **never flips a shot unsuitable**. Malformed declared thresholds → honest `invalid` + fail-fast at load time in the CLI/emit path.
+
+### Validate
+- New tests: `tests/test_uniqueness_sweep.py` (36), `tests/test_cohort_validation.py` (24), 5 preview-stage tests in `tests/test_execution_preview.py`, A5 fixture opt-out, suitability integration (report-only, never-gate).
+- Full suite (dev, Py3.14): **607 passed, 1 skipped**. Fresh clone (Py3.11, CI replica): **602 passed, 6 skipped** (the 6 honest local-data guards). Version **11.39.0**.
+
 ## 11.38.1 - CI green: hermetic launcher/preview tests (no host-tooling dependency)
 
 ### Why
