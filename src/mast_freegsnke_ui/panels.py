@@ -2214,7 +2214,8 @@ def auth_panel(shot: int, run_dir: Path) -> Any:
     children.append(
         ui_kit.section(
             "Profile trajectory (ADR-004)",
-            "Declared ConstrainPaxisIp knobs from EFIT++ archive — never invented. "
+            "Declared profile knobs from the EFIT++ archive (basis declared in "
+            "profile_trajectory — default Lao85_np1) — never invented. "
             "When status≠ok, evolutive holds inverse IC profiles.",
             html.Div(
                 [

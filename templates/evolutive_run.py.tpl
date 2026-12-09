@@ -318,6 +318,12 @@ def main() -> None:
             )
     traj, interpolate_profile_at = _try_load_profile_trajectory()
     use_trajectory = traj is not None
+    traj_basis = str(traj.basis_type) if use_trajectory else None
+    # The nlstepper profiles_parameters interface is ConstrainPaxisIp-only
+    # (alpha_m/alpha_n linearization). A Lao85_np1 trajectory drives it through
+    # the best-fit monotone (alpha_m, alpha_n) recorded per knot — a declared,
+    # disclosed approximation, never a silent basis swap.
+    lao_monotone_disclosed = bool(use_trajectory and traj_basis == "Lao85_np1")
     if use_trajectory and scale_paxis:
         print(
             "[INFO] profile_trajectory present → overrides scale_paxis_with_ip "
@@ -328,8 +334,17 @@ def main() -> None:
     if use_trajectory:
         print(
             f"[INFO] profile_trajectory: status=ok knots={len(traj.knots)} "
-            f"fit_mode={traj.fit_mode_used} interp={traj.interpolation} "
-            f"sha256={traj.content_sha256()[:12]}…",
+            f"fit_mode={traj.fit_mode_used} basis={traj_basis} "
+            f"interp={traj.interpolation} sha256={traj.content_sha256()[:12]}…",
+            flush=True,
+        )
+    if lao_monotone_disclosed:
+        print(
+            "[NOTICE] evolutive nlstepper uses ConstrainPaxisIp knobs: Lao85_np1 "
+            "trajectory driven via per-knot best-fit monotone (alpha_m, alpha_n) "
+            "(recorded with fit rms in profile_trajectory.json). Forward replay "
+            "uses the Lao basis itself; evolutive approximation is disclosed in "
+            "evolutive_meta.json.",
             flush=True,
         )
     # If presentation wants GIFs but authority left snapshots off, enable every step
@@ -1037,6 +1052,12 @@ def main() -> None:
             "clamp_ip_to_measured": clamp_ip,
             "ic_coil_currents": ic_coil_src,
             "profile_trajectory": bool(use_trajectory),
+            "profile_trajectory_basis": traj_basis,
+            "profile_trajectory_basis_used_by_nlsteepper": (
+                "ConstrainPaxisIp_monotone_approximation"
+                if lao_monotone_disclosed
+                else ("ConstrainPaxisIp" if use_trajectory else None)
+            ),
             "profile_trajectory_fit_mode": (
                 traj.fit_mode_used if use_trajectory else None
             ),
@@ -1077,6 +1098,12 @@ def main() -> None:
             "early soft-stop is honest success)",
         ],
     }
+    if lao_monotone_disclosed:
+        meta["limitations"].append(
+            "Lao85_np1 trajectory: evolutive nlstepper driven by the recorded "
+            "per-knot best-fit monotone ConstrainPaxisIp (alpha_m, alpha_n) — "
+            "disclosed approximation (the forward replay uses the Lao basis)"
+        )
     if n_passive == 0:
         meta["limitations"].insert(
             0,

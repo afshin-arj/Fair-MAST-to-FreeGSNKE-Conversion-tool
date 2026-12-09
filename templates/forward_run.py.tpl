@@ -15,7 +15,6 @@ import matplotlib.pyplot as plt
 
 from freegsnke import build_machine
 from freegsnke import equilibrium_update
-from freegsnke.jtor_update import ConstrainPaxisIp
 from freegsnke import GSstaticsolver
 
 HERE = Path(__file__).resolve().parent
@@ -205,13 +204,22 @@ def _resolve_forward_profile_kwargs(
     t_i: float,
     source_requested: str,
 ) -> tuple:
-    """Return (profile_kwargs, source_used). Never invent knobs."""
-    frozen = {
-        "paxis": float(dump_profile_kwargs["paxis"]),
-        "fvac": float(dump_profile_kwargs["fvac"]),
-        "alpha_m": float(dump_profile_kwargs["alpha_m"]),
-        "alpha_n": float(dump_profile_kwargs["alpha_n"]),
-    }
+    """Return (profile_kwargs, source_used). Never invent knobs.
+
+    profile_kwargs always carries an explicit ``basis`` tag (plus lao_alpha/
+    lao_beta for Lao85_np1) consumed by mast_freegsnke.profile_basis.make_profiles.
+    """
+    from mast_freegsnke.profile_basis import profile_knobs_for_solve
+
+    frozen = profile_knobs_for_solve(
+        {
+            "basis": "ConstrainPaxisIp",
+            "paxis": float(dump_profile_kwargs["paxis"]),
+            "fvac": float(dump_profile_kwargs["fvac"]),
+            "alpha_m": float(dump_profile_kwargs["alpha_m"]),
+            "alpha_n": float(dump_profile_kwargs["alpha_n"]),
+        }
+    )
     if source_requested == "inverse_dump_frozen":
         return frozen, "inverse_dump_frozen"
 
@@ -232,15 +240,9 @@ def _resolve_forward_profile_kwargs(
         traj = try_load_built_trajectory(INPUTS)
         if traj is not None:
             kn = interpolate_profile_at(traj, float(t_i))
-            return (
-                {
-                    "paxis": float(kn["paxis"]),
-                    "fvac": float(kn["fvac"]),
-                    "alpha_m": float(kn["alpha_m"]),
-                    "alpha_n": float(kn["alpha_n"]),
-                },
-                "profile_trajectory",
-            )
+            from mast_freegsnke.profile_basis import profile_knobs_for_solve
+
+            return profile_knobs_for_solve(kn), "profile_trajectory"
     except Exception as e:
         if require:
             raise RuntimeError(
@@ -377,14 +379,9 @@ def _forward_sample_worker(payload: dict) -> None:
     eq.solved = False
     set_active_currents(tokamak, payload["pf_i"])
     pk = payload["profile_kwargs"]
-    profiles = ConstrainPaxisIp(
-        eq=eq,
-        paxis=float(pk["paxis"]),
-        Ip=float(payload["ip_i"]),
-        fvac=float(pk["fvac"]),
-        alpha_m=float(pk["alpha_m"]),
-        alpha_n=float(pk["alpha_n"]),
-    )
+    from mast_freegsnke.profile_basis import make_profiles
+
+    profiles = make_profiles(eq=eq, Ip=float(payload["ip_i"]), knobs=pk)
     solver = GSstaticsolver.NKGSsolver(eq)
     solv = payload["solv"]
     mt_spec = payload["mt_spec"]
@@ -475,12 +472,7 @@ def _solve_forward_sample(
         "grid": grid,
         "solv": solv,
         "mt_spec": mt_spec,
-        "profile_kwargs": {
-            "paxis": float(profile_kwargs["paxis"]),
-            "fvac": float(profile_kwargs["fvac"]),
-            "alpha_m": float(profile_kwargs["alpha_m"]),
-            "alpha_n": float(profile_kwargs["alpha_n"]),
-        },
+        "profile_kwargs": dict(profile_kwargs),
         "t_i": float(t_i),
         "ip_i": float(ip_i),
         "pf_i": {k: float(v) for k, v in pf_i.items()},
@@ -604,20 +596,19 @@ def main():
     _ic_psi_used = _apply_forward_ic_psi(eq, dump, grid, _ic_mode)
 
     pk = dump["profile_kwargs"]
-    profile_kwargs = {
-        "paxis": float(pk["paxis"]),
-        "fvac": float(dump["fvac"]),
-        "alpha_m": float(pk["alpha_m"]),
-        "alpha_n": float(pk["alpha_n"]),
-    }
-    profiles = ConstrainPaxisIp(
-        eq=eq,
-        paxis=float(pk["paxis"]),
-        Ip=float(pk["Ip"]),
-        fvac=float(dump["fvac"]),
-        alpha_m=float(pk["alpha_m"]),
-        alpha_n=float(pk["alpha_n"]),
+    from mast_freegsnke.profile_basis import make_profiles, profile_knobs_for_solve
+
+    # t0 seed profile = Inverse dump IC (always ConstrainPaxisIp; declared here).
+    profile_kwargs = profile_knobs_for_solve(
+        {
+            "basis": "ConstrainPaxisIp",
+            "paxis": float(pk["paxis"]),
+            "fvac": float(dump["fvac"]),
+            "alpha_m": float(pk["alpha_m"]),
+            "alpha_n": float(pk["alpha_n"]),
+        }
     )
+    profiles = make_profiles(eq=eq, Ip=float(pk["Ip"]), knobs=profile_kwargs)
 
     solver = GSstaticsolver.NKGSsolver(eq)
 
@@ -757,7 +748,7 @@ def main():
                         n_converged += 1
                     elif st == "completed_max_iter":
                         n_completed_max_iter += 1
-                    _prof_i = ConstrainPaxisIp(eq=eq, Ip=float(ip_i), **pk_i)
+                    _prof_i = make_profiles(eq=eq, Ip=float(ip_i), knobs=pk_i)
                     try:
                         entry["shape_audit"] = _forward_shape_audit(
                             eq, _prof_i, dump, float(ip_i)

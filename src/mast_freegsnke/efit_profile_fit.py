@@ -1,4 +1,8 @@
-"""EFIT++ archive → declared ConstrainPaxisIp profile trajectory (ADR-004 Phase 1 / Idea E).
+"""EFIT++ archive → declared profile trajectory (ADR-004 Phase 1 / Idea E).
+
+Modes: ``archive_profiles`` (ConstrainPaxisIp monotone fit), ``archive_lao_np1``
+(Lao 1985 np=nF=1 basis as used by magnetics-only EFIT++; Pentland et al.
+arXiv:2407.12432 Sec. 4), ``scalar_bridge`` (paxis ∝ wmhd, authority alphas held).
 
 Never invents missing archive fields. Soft-skips when require=false and inputs insufficient.
 """
@@ -187,6 +191,158 @@ def _fit_alphas_to_profile(
     return am_f, an_f, scale, rms_f
 
 
+def _fit_lao_np1(
+    psi_n: np.ndarray, y: np.ndarray
+) -> Optional[Tuple[List[float], float]]:
+    """Least-squares fit of the Lao np=1 basis (alpha/beta_logic form).
+
+    Model: ``y(psi~) = c0*(1 - psi~^2) + c1*(psi~ - psi~^2)`` — exactly what
+    ``freegs4e.jtor.Lao85`` evaluates for ``alpha=[c0, c1]`` with
+    ``alpha_logic=True`` (appended -sum term at exponent 2 enforces y(1)=0).
+    Deterministic 2-parameter linear least squares; returns (coeffs, rms_norm)
+    or None when the fit is degenerate (<4 finite samples / non-finite solve).
+    """
+    pn = np.clip(np.asarray(psi_n, dtype=float), 0.0, 1.0)
+    yy = np.asarray(y, dtype=float)
+    m = np.isfinite(pn) & np.isfinite(yy)
+    if int(m.sum()) < 4:
+        return None
+    pn, yy = pn[m], yy[m]
+    B = np.column_stack([1.0 - pn * pn, pn - pn * pn])
+    try:
+        coeffs, *_ = np.linalg.lstsq(B, yy, rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    if not np.all(np.isfinite(coeffs)):
+        return None
+    pred = B @ coeffs
+    peak = float(np.max(np.abs(yy)))
+    rms = float(np.sqrt(np.mean((yy - pred) ** 2)))
+    rms_norm = rms / peak if peak > 0.0 else float("nan")
+    return [float(coeffs[0]), float(coeffs[1])], rms_norm
+
+
+def _scalar_at_time(ds: Any, name: str, t_idx: int) -> Optional[float]:
+    """Archive scalar at time index; handles (time,) and (n_points, time) layouts."""
+    if name not in ds:
+        return None
+    try:
+        v = np.asarray(ds[name].values, dtype=float)
+    except Exception:
+        return None
+    if v.ndim == 2:
+        # x-point style arrays: (n_points, time) — first point is the primary X-point
+        v = v[0]
+    v = v.reshape(-1)
+    if t_idx >= v.size:
+        return None
+    x = float(v[t_idx])
+    return x if np.isfinite(x) else None
+
+
+def _bilinear(R: np.ndarray, Z: np.ndarray, F: np.ndarray, x: float, y: float) -> Optional[float]:
+    """Bilinear sample of F(R, Z) at (x, y); None when outside the grid."""
+    if not (R[0] <= x <= R[-1]) or not (Z[0] <= y <= Z[-1]):
+        return None
+    i = int(np.clip(np.searchsorted(R, x), 1, R.size - 1))
+    j = int(np.clip(np.searchsorted(Z, y), 1, Z.size - 1))
+    r0, r1 = float(R[i - 1]), float(R[i])
+    z0, z1 = float(Z[j - 1]), float(Z[j])
+    if r1 == r0 or z1 == z0:
+        return None
+    tx = (x - r0) / (r1 - r0)
+    ty = (y - z0) / (z1 - z0)
+    f00, f10 = float(F[i - 1, j - 1]), float(F[i, j - 1])
+    f01, f11 = float(F[i - 1, j]), float(F[i, j])
+    return (
+        (1.0 - tx) * (1.0 - ty) * f00
+        + tx * (1.0 - ty) * f10
+        + (1.0 - tx) * ty * f01
+        + tx * ty * f11
+    )
+
+
+def _axis_role(ds: Any, dim: Any) -> Optional[str]:
+    """Identify a psi spatial dim as 'R' or 'Z' (FAIR-MAST dims may be either order)."""
+    name = str(dim).lower()
+    if name in ("z", "zcoord", "height"):
+        return "Z"
+    if name in ("r", "major_radius", "radius", "rmajor"):
+        return "R"
+    try:
+        vals = np.asarray(ds[dim].values, dtype=float).reshape(-1)
+    except Exception:
+        return None
+    if vals.size and np.all(vals > 0.0):
+        return "R"
+    if vals.size and np.any(vals < 0.0):
+        return "Z"
+    return None
+
+
+def _dpsi_axis_xpoint(ds: Any, *, t_idx: int) -> Optional[float]:
+    """psi_axis - psi_xpoint from the archive psi field [Wb/2pi]; None if unavailable.
+
+    FAIR-MAST Level-2 equilibrium schema (fixed names): ``psi`` on any spatial-dim
+    order + ``time``, with ``magnetic_axis_r/z`` and ``x_point_r/z`` scalars per
+    time slice. Spatial dims are identified by role (name/values) — the shipped
+    archive stores psi as (z, major_radius, time), not R-first. Used only as
+    metadata (paxis integral scale).
+    """
+    try:
+        if "psi" not in ds:
+            return None
+        need = ("magnetic_axis_r", "magnetic_axis_z", "x_point_r", "x_point_z")
+        if any(v not in ds for v in need):
+            return None
+        da = ds["psi"]
+        psi = np.asarray(da.values, dtype=float)
+        dims = list(getattr(da, "dims", ()))
+        if psi.ndim != 3:
+            return None
+        if "time" in dims:
+            psi = np.moveaxis(psi, dims.index("time"), -1)
+        sdims = [d for d in dims if d != "time"]
+        if len(sdims) != 2:
+            return None
+        roles: Dict[str, str] = {}
+        for d in sdims:
+            role = _axis_role(ds, d)
+            if role is None or role in roles.values():
+                return None  # missing coordinate or ambiguous roles
+            roles[d] = role
+        if set(roles.values()) != {"R", "Z"}:
+            return None
+        r_dim = next(d for d in sdims if roles[d] == "R")
+        z_dim = next(d for d in sdims if roles[d] == "Z")
+        if r_dim not in ds or z_dim not in ds:
+            return None
+        # Reorder psi axes from (sdims..., time) to (R, Z, time)
+        psi = np.transpose(psi, [sdims.index(r_dim), sdims.index(z_dim), 2])
+        R = np.asarray(ds[r_dim].values, dtype=float).reshape(-1)
+        Z = np.asarray(ds[z_dim].values, dtype=float).reshape(-1)
+        if R.size < 2 or Z.size < 2 or t_idx >= psi.shape[2]:
+            return None
+        order_r = np.argsort(R)
+        order_z = np.argsort(Z)
+        R, Z = R[order_r], Z[order_z]
+        F = psi[np.ix_(order_r, order_z, [t_idx])][:, :, 0]
+        ar = _scalar_at_time(ds, "magnetic_axis_r", t_idx)
+        az = _scalar_at_time(ds, "magnetic_axis_z", t_idx)
+        xr = _scalar_at_time(ds, "x_point_r", t_idx)
+        xz = _scalar_at_time(ds, "x_point_z", t_idx)
+        if None in (ar, az, xr, xz):
+            return None
+        pa = _bilinear(R, Z, F, float(ar), float(az))
+        px = _bilinear(R, Z, F, float(xr), float(xz))
+        if pa is None or px is None:
+            return None
+        dpsi = float(pa - px)
+        return dpsi if np.isfinite(dpsi) and dpsi > 0.0 else None
+    except Exception:
+        return None
+
+
 def load_profile_ref_from_execution_authority(inputs_dir: Path) -> ProfileRef:
     path = Path(inputs_dir) / "execution_authority" / "profile_spec.json"
     if not path.exists():
@@ -306,12 +462,29 @@ def build_profile_trajectory_from_efit(
 
     mode = policy.fit_mode
     if mode == "auto":
-        if pprime_name is not None:
+        if policy.basis_type == "Lao85_np1":
+            # Declared Lao basis needs both archive profiles; never silently
+            # downgrade to another basis when the archive cannot supply them.
+            mode = "archive_lao_np1" if (pprime_name is not None and ffprime_name is not None) else "none"
+        elif pprime_name is not None:
             mode = "archive_profiles"
         elif wmhd is not None and np.isfinite(wmhd).any():
             mode = "scalar_bridge"
         else:
             mode = "none"
+
+    # Declared basis / fit-mode consistency — an inconsistent authority is a
+    # blocking error, never a silent basis substitution.
+    if mode == "archive_lao_np1" and policy.basis_type != "Lao85_np1":
+        raise ProfileFitError(
+            f"fit_mode archive_lao_np1 requires basis_type Lao85_np1 "
+            f"(declared {policy.basis_type!r})"
+        )
+    if mode in ("archive_profiles", "scalar_bridge") and policy.basis_type != "ConstrainPaxisIp":
+        raise ProfileFitError(
+            f"fit_mode {mode} requires basis_type ConstrainPaxisIp "
+            f"(declared {policy.basis_type!r})"
+        )
 
     zpath = Path(cache_dir) / f"{policy.equilibrium_group}.zarr"
     eq_hash = None
@@ -484,6 +657,98 @@ def build_profile_trajectory_from_efit(
                         "pprime_rms_norm": float(rms),
                         **({"ffprime_rms": float(ff_rms)} if ff_rms is not None else {}),
                     },
+                )
+            )
+
+    elif mode == "archive_lao_np1":
+        if pprime_name is None or ffprime_name is None:
+            reason = "pprime_missing" if pprime_name is None else "ffprime_missing"
+            if policy.require:
+                raise ProfileFitError(
+                    f"archive_lao_np1 requires BOTH pprime and ffprime archive "
+                    f"variables ({reason}); basis {policy.basis_type} cannot be built"
+                )
+            return ProfileTrajectory(
+                authority_name=policy.authority_name,
+                authority_version=policy.authority_version,
+                basis_type=policy.basis_type,
+                fit_mode_used="archive_lao_np1",
+                interpolation=policy.interpolation,
+                status="skipped_insufficient_archive",
+                knots=[],
+                provenance={**provenance, "reason": reason},
+                notes=policy.notes,
+            )
+        provenance["psi_n_assumption"] = (
+            None if psi_n_name else "linspace_0_1_along_profile_length"
+        )
+        provenance["lao_np1"] = {
+            "basis": "Lao85_np1",
+            "model": "p'(psi~)=c0*(1-psi~^2)+c1*(psi~-psi~^2); same for FF'",
+            "source": "least_squares_on_archive_pprime_ffprime",
+            "paxis_source": "abs_int_fitted_pprime_x_(psi_axis-psi_xpoint)",
+            "constrain_paxisip_substitution": (
+                "knots also carry best-fit alpha_m/alpha_n (monotone family) for "
+                "ConstrainPaxisIp-only consumers; rms recorded per knot"
+            ),
+        }
+        for t in knot_t:
+            idx = nearest_index(times, float(t))
+            pair = _profile_at_time(
+                ds, t_idx=idx, var_name=pprime_name, psi_n_name=psi_n_name
+            )
+            ff_pair = _profile_at_time(
+                ds, t_idx=idx, var_name=ffprime_name, psi_n_name=psi_n_name
+            )
+            if pair is None or ff_pair is None:
+                if policy.require:
+                    raise ProfileFitError(f"archive_lao_np1: unusable pprime/ffprime at t={t}")
+                continue
+            psi_n, y = pair
+            fit_a = _fit_lao_np1(psi_n, y)
+            fit_b = _fit_lao_np1(ff_pair[0], ff_pair[1])
+            if fit_a is None or fit_b is None:
+                if policy.require:
+                    raise ProfileFitError(f"archive_lao_np1: degenerate pprime/ffprime fit at t={t}")
+                continue
+            (lao_alpha, rms_a) = fit_a
+            (lao_beta, rms_b) = fit_b
+            dpsi = _dpsi_axis_xpoint(ds, t_idx=idx)
+            if dpsi is None:
+                if policy.require:
+                    raise ProfileFitError(
+                        f"archive_lao_np1: psi field / axis / x-point scalars "
+                        f"unavailable for paxis integral at t={t}"
+                    )
+                continue
+            # Axis pressure from the fitted p' (analytic integral of the np=1 basis):
+            # int_0^1 [c0(1-s^2) + c1(s-s^2)] ds = (2/3)c0 + (1/6)c1
+            paxis = abs((2.0 / 3.0) * lao_alpha[0] + (1.0 / 6.0) * lao_alpha[1]) * float(dpsi)
+            if not (np.isfinite(paxis) and paxis > 0.0):
+                if policy.require:
+                    raise ProfileFitError(f"archive_lao_np1: non-positive paxis integral at t={t}")
+                continue
+            # Best monotone-family (ConstrainPaxisIp) approximation for consumers
+            # that cannot use the Lao basis (recorded, never silent).
+            am, an, _mono_scale, mono_rms = _fit_alphas_to_profile(
+                psi_n, y, alpha_m0=ref.alpha_m, alpha_n0=ref.alpha_n
+            )
+            knots.append(
+                ProfileKnot(
+                    t_s=float(t),
+                    paxis_Pa=float(paxis),
+                    fvac=float(ref.fvac),
+                    alpha_m=float(am),
+                    alpha_n=float(an),
+                    residual={
+                        "alphas_source": "efit_lao_np1_fit",
+                        "lao_pprime_rms_norm": float(rms_a),
+                        "lao_ffprime_rms_norm": float(rms_b),
+                        "pprime_rms_norm": float(mono_rms),
+                        "dpsi_axis_xpoint_Wb2pi": float(dpsi),
+                    },
+                    lao_alpha=[float(c) for c in lao_alpha],
+                    lao_beta=[float(c) for c in lao_beta],
                 )
             )
     else:

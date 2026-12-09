@@ -66,19 +66,20 @@ def resolve_profile_knobs(
     inputs_dir: Path,
     t_s: float,
 ) -> Dict[str, Any]:
-    """ConstrainPaxisIp knobs: prefer profile_trajectory, else execution_authority."""
+    """Profile knobs for a forward GS solve: prefer profile_trajectory, else execution_authority.
+
+    Always carries an explicit ``basis`` tag (plus ``lao_alpha``/``lao_beta`` for
+    Lao85_np1) via ``profile_knobs_for_solve`` — consumers never guess a basis.
+    """
+    from .profile_basis import profile_knobs_for_solve
     from .profile_trajectory import interpolate_profile_at, try_load_built_trajectory
 
     traj = try_load_built_trajectory(Path(inputs_dir))
     if traj is not None:
         knobs = interpolate_profile_at(traj, t_s)
-        return {
-            "paxis": float(knobs["paxis"]),
-            "fvac": float(knobs["fvac"]),
-            "alpha_m": float(knobs["alpha_m"]),
-            "alpha_n": float(knobs["alpha_n"]),
-            "source": "profile_trajectory",
-        }
+        out = profile_knobs_for_solve(knobs)
+        out["source"] = "profile_trajectory"
+        return out
 
     ea_path = (
         Path(inputs_dir) / "execution_authority" / "execution_authority_bundle.json"
@@ -92,13 +93,17 @@ def resolve_profile_knobs(
 
     bundle = load_execution_authority_bundle(ea_path)
     p = bundle.profile
-    return {
-        "paxis": float(p.paxis_Pa),
-        "fvac": float(p.fvac),
-        "alpha_m": float(p.alpha_m),
-        "alpha_n": float(p.alpha_n),
-        "source": "execution_authority_held",
-    }
+    out = profile_knobs_for_solve(
+        {
+            "basis": "ConstrainPaxisIp",
+            "paxis": float(p.paxis_Pa),
+            "fvac": float(p.fvac),
+            "alpha_m": float(p.alpha_m),
+            "alpha_n": float(p.alpha_n),
+        }
+    )
+    out["source"] = "execution_authority_held"
+    return out
 
 
 def load_grid_and_solver(inputs_dir: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -210,7 +215,7 @@ def solve_forward_gs_at_currents(
     circuit_order: Sequence[str],
     currents_A: Dict[str, float],
     Ip_A: float,
-    profile_knobs: Dict[str, float],
+    profile_knobs: Dict[str, Any],
     grid: Dict[str, Any],
     solver_spec: Dict[str, Any],
     tokamak: Any = None,
@@ -226,12 +231,14 @@ def solve_forward_gs_at_currents(
     """
     try:
         from freegsnke import equilibrium_update  # type: ignore
-        from freegsnke.jtor_update import ConstrainPaxisIp  # type: ignore
         from freegsnke import GSstaticsolver  # type: ignore
+        import freegsnke.jtor_update  # noqa: F401  (profile bases used by make_profiles)
     except Exception as e:
         raise PlannerError(
             f"freegsnke not importable for Picard GS: {type(e).__name__}: {e}"
         ) from e
+
+    from .profile_basis import make_profiles
 
     tok = tokamak if tokamak is not None else _tokamak_from_machine(Path(machine_dir))
     set_circuit_currents(tok, {str(k): float(v) for k, v in currents_A.items()})
@@ -254,14 +261,7 @@ def solve_forward_gs_at_currents(
 
         apply_psi_perturbation(eq, psi_perturbation, ip_A=float(Ip_A))
 
-    profiles = ConstrainPaxisIp(
-        eq=eq,
-        paxis=float(profile_knobs["paxis"]),
-        Ip=float(Ip_A),
-        fvac=float(profile_knobs["fvac"]),
-        alpha_m=float(profile_knobs["alpha_m"]),
-        alpha_n=float(profile_knobs["alpha_n"]),
-    )
+    profiles = make_profiles(eq=eq, Ip=float(Ip_A), knobs=profile_knobs)
     solver = GSstaticsolver.NKGSsolver(eq)
     tol = float(solver_spec.get("forward_target_relative_tolerance", 1e-6))
     maxit = int(solver_spec.get("max_solving_iterations", 50))

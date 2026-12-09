@@ -852,18 +852,21 @@ def profile_trajectory_audit(run_dir: Path) -> Dict[str, Any]:
     prov = traj.get("provenance") if isinstance(traj.get("provenance"), dict) else {}
     mode = str(traj.get("fit_mode_used") or prov.get("fit_mode_used") or "")
     knots = traj.get("knots") if isinstance(traj.get("knots"), list) else []
-    alphas_from_pp = mode == "archive_profiles" and bool(knots)
+    alphas_from_pp = mode in ("archive_profiles", "archive_lao_np1") and bool(knots)
     if not alphas_from_pp and knots:
         # Inspect residual provenance on first knot
         k0 = knots[0] if isinstance(knots[0], dict) else {}
         res = k0.get("residual") if isinstance(k0.get("residual"), dict) else {}
-        if res.get("alphas_source") == "efit_pprime_fit" or "pprime_rms_norm" in res:
+        if res.get("alphas_source") in ("efit_pprime_fit", "efit_lao_np1_fit") or (
+            "pprime_rms_norm" in res
+        ):
             alphas_from_pp = True
     out.update(
         {
             "available": True,
             "status": traj.get("status"),
             "fit_mode_used": mode or None,
+            "basis_type": traj.get("basis_type"),
             "alphas_from_pprime": bool(alphas_from_pp),
             "n_knots": len(knots),
             "pprime_var": prov.get("pprime_var"),
@@ -874,6 +877,14 @@ def profile_trajectory_audit(run_dir: Path) -> Dict[str, Any]:
         out["note"] = (
             "scalar_bridge: paxis∝wmhd with authority α held fixed — archive lacked usable "
             "pprime for α fit (not invented)."
+        )
+    elif mode == "archive_lao_np1":
+        out["note"] = (
+            "archive_lao_np1 (Lao85_np1 basis): per-knot Lao np=1 α/β fitted to cited "
+            "EFIT++ dpressure_dpsi/f_df_dpsi — the magnetics-only EFIT++ basis itself "
+            "(Pentland et al. Sec. 4); paxis from ∫p′dψ over archive Δψ; knots also carry "
+            "a best-fit monotone ConstrainPaxisIp (α_m, α_n) for ConstrainPaxisIp-only "
+            "consumers (recorded with rms, disclosed)."
         )
     elif alphas_from_pp:
         out["note"] = (

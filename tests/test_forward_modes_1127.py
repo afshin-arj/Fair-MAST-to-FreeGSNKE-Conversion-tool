@@ -134,5 +134,7 @@ def test_profile_trajectory_policy_version() -> None:
     pol = json.loads(
         (REPO / "configs" / "profile_trajectory_authority.json").read_text(encoding="utf-8")
     )
-    assert pol["authority_version"] == "1.1.0"
+    assert pol["authority_version"] == "1.2.0"
     assert "archive_profiles" in pol["notes"]
+    assert "archive_lao_np1" in pol["notes"]
+    assert "dpressure_dpsi" in pol["pprime_vars"]

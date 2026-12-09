@@ -40,6 +40,44 @@ the feedforward planner stage (Phase 2 / Path B).
    `(paxis, fvac, alpha_m, alpha_n)` at each step. Trajectory **overrides**
    `scale_paxis_with_ip` when both would apply; provenance records both.
 
+> **v1.2 update (v11.40.0):** the fit-mode/basis list above is extended by
+> `archive_lao_np1` / `basis_type: Lao85_np1` — see "Basis v1.2" below. The Phase-1
+> policy also shipped variable lists that never matched FAIR-MAST names
+> (`dpressure_dpsi` / `f_df_dpsi` / `psi_norm`), so `auto` could not leave
+> `scalar_bridge` on real archives; v1.2 fixes the wiring.
+
+### Basis v1.2 (shipped): Lao85_np1 — the EFIT++ profile basis itself
+
+The v11.40.0 attribution study showed the forward-replay shape residual was dominated by the
+**profile shape**, not solver/grid: the `ConstrainPaxisIp` monotone family
+`(1−ψ̃^αm)^αn` cannot represent the archived mid-radius-humped p′ (shape correlation ≈ 0.13),
+and `Ip` matched by construction only. Resolution:
+
+1. **Shipped default** `basis_type: "Lao85_np1"` with `fit_mode: "auto"` →
+   `archive_lao_np1`: per-knot deterministic least squares of the **Lao (1985) np=nF=1
+   polynomial** onto archived `dpressure_dpsi` / `f_df_dpsi` on `psi_norm` — the exact basis
+   magnetics-only EFIT++ uses, and the coefficients Pentland et al. (arXiv:2407.12432, Sec. 4)
+   pass straight into FreeGSNKE's `Lao85` class (`alpha_logic`/`beta_logic` enforce
+   p′(1) = FF′(1) = 0). Measured on shot 30201: fit rms ≈ 2e-8 (the archive **is** np=1)
+   versus monotone-family rms ≈ 0.34.
+2. `paxis_Pa` = |∫p′ dψ̃| × the archive's own Δψ (ψ sampled bilinearly at the magnetic axis and
+   X-point of the `psi` field; spatial dims identified by role — the shipped archive stores
+   `psi` as `(z, major_radius, time)`). Provenance records the model, source, and Δψ per knot.
+3. **One binding construction path:** every solve site builds profiles through
+   `profile_basis.make_profiles(eq, Ip, knobs)` with an explicit `basis` tag. An unknown basis
+   or missing/invalid Lao coefficients raises; a declared basis the archive cannot supply
+   soft-skips (`require=false`) or blocks (`require=true`); a fit-mode × basis mismatch is a
+   blocking error. There is no code path that silently substitutes a basis.
+4. **Disclosed approximation for ConstrainPaxisIp-only consumers:** every Lao85 knot also
+   records the best-fit monotone `(αm, α_n)` (with fit rms) — the evolutive nlstepper
+   (α_m/α_n linearization in `profiles_parameters`) consumes it with a console `[NOTICE]`,
+   `evolutive_meta.profile_policy.profile_trajectory_basis_used_by_nlsteepper`, and a
+   `limitations` entry. The A5 uncertainty budget skips Lao trajectories
+   (`uncertainty_budget_skipped:basis_not_ConstrainPaxisIp`) rather than re-solving under a
+   substituted basis. Forward replay uses the Lao basis itself.
+5. `basis_type: "ConstrainPaxisIp"` + `archive_profiles` / `scalar_bridge` remain available by
+   editing the authority JSON explicitly (snapshotted + hashed per run as before).
+
 ### Phase 2 / Path B (shipped through 2b): Idea B — Python GSPulse-method planner
 
 Products are labeled `method=gspulse_python` (not upstream MATLAB/MEQ GSPulse). Authority version
@@ -94,6 +132,7 @@ no new happy-path prompts).
 | Piece | Status |
 |-------|--------|
 | Phase 1 profile trajectory | done |
+| Phase 1 basis v1.2 (Lao85_np1 + make_profiles plumbing + ζ/η scorecard) | done (v11.40.0) |
 | Phase 2 coil_limits gate | done |
 | Phase 2 circuit dynamics R/L snapshot | done (FreeGSNKE extract) |
 | Phase 2 trajectory QP (numpy) | done |

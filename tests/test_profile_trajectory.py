@@ -50,7 +50,7 @@ def test_policy_load_and_validate() -> None:
     assert pol.enabled is True
     assert pol.require is False
     assert pol.fit_mode == "auto"
-    assert pol.basis_type == "ConstrainPaxisIp"
+    assert pol.basis_type == "Lao85_np1"
 
 
 def test_interpolate_linear() -> None:
@@ -89,7 +89,9 @@ def test_scalar_bridge_fit(tmp_path: Path) -> None:
     pol = load_profile_trajectory_policy(REPO / "configs" / "profile_trajectory_authority.json")
     from dataclasses import replace
 
-    pol = replace(pol, fit_mode="scalar_bridge", n_knots=5, require=False)
+    pol = replace(
+        pol, fit_mode="scalar_bridge", basis_type="ConstrainPaxisIp", n_knots=5, require=False
+    )
     traj = build_profile_trajectory_from_efit(
         inputs_dir=inputs, cache_dir=cache, policy=pol, shot=30201
     )
@@ -132,7 +134,9 @@ def test_archive_profiles_fit(tmp_path: Path) -> None:
     pol = load_profile_trajectory_policy(REPO / "configs" / "profile_trajectory_authority.json")
     from dataclasses import replace
 
-    pol = replace(pol, fit_mode="archive_profiles", n_knots=3, require=True)
+    pol = replace(
+        pol, fit_mode="archive_profiles", basis_type="ConstrainPaxisIp", n_knots=3, require=True
+    )
     traj = build_profile_trajectory_from_efit(
         inputs_dir=inputs, cache_dir=cache, policy=pol, shot=1
     )
@@ -193,11 +197,18 @@ def test_stage_report_ok(tmp_path: Path) -> None:
     cache = tmp_path / "cache"
     cache.mkdir()
     ds.to_zarr(cache / "equilibrium.zarr", mode="w")
+    from dataclasses import replace
+
+    pol = load_profile_trajectory_policy(REPO / "configs" / "profile_trajectory_authority.json")
+    # Explicit ConstrainPaxisIp scalar_bridge: this synthetic archive has only wmhd
+    # (a declared Lao85_np1 basis must soft-skip here, never downgrade silently).
+    pol = replace(pol, fit_mode="scalar_bridge", basis_type="ConstrainPaxisIp", n_knots=21)
     rep = run_profile_trajectory_stage(
         inputs_dir=inputs,
         cache_dir=cache,
         policy_path=REPO / "configs" / "profile_trajectory_authority.json",
         shot=30202,
+        policy=pol,
     )
     assert rep["ok"] is True
     assert rep["n_knots"] >= 2

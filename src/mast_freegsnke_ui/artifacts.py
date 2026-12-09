@@ -688,6 +688,7 @@ def load_profile_trajectory_info(run_dir: Path) -> Dict[str, Any]:
         "present": bool(traj) or bool(pol),
         "status": None,
         "fit_mode": None,
+        "basis_type": None,
         "n_knots": None,
         "sha256_short": None,
         "profile_source": evo.get("profile_source") or policy.get("profile_source"),
@@ -699,6 +700,7 @@ def load_profile_trajectory_info(run_dir: Path) -> Dict[str, Any]:
         status = traj.get("status")
         out["status"] = status
         out["fit_mode"] = traj.get("fit_mode_used")
+        out["basis_type"] = traj.get("basis_type")
         knots = traj.get("knots") or []
         out["n_knots"] = len(knots) if isinstance(knots, list) else None
         sha = traj.get("content_sha256")
@@ -710,7 +712,8 @@ def load_profile_trajectory_info(run_dir: Path) -> Dict[str, Any]:
             elif status:
                 out["profile_source"] = f"ic_hold ({status})"
         out["detail"] = (
-            f"status={status} fit={out['fit_mode']} knots={out['n_knots']}"
+            f"status={status} fit={out['fit_mode']} basis={out['basis_type']} "
+            f"knots={out['n_knots']}"
             + (f" sha={out['sha256_short']}" if out["sha256_short"] else "")
         )
     elif isinstance(policy, dict) and policy.get("profile_trajectory"):

@@ -85,6 +85,135 @@ def polyline_mean_nearest_distance_m(
     }
 
 
+def _closed_loop(r: np.ndarray, z: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Ensure the polyline closes (append first point when first != last)."""
+    r = np.asarray(r, dtype=float).ravel()
+    z = np.asarray(z, dtype=float).ravel()
+    m = np.isfinite(r) & np.isfinite(z)
+    r, z = r[m], z[m]
+    if r.size >= 3 and (r[0] != r[-1] or z[0] != z[-1]):
+        r = np.concatenate([r, r[:1]])
+        z = np.concatenate([z, z[:1]])
+    return r, z
+
+
+def pentland_zeta_eta(
+    r_ref: np.ndarray,
+    z_ref: np.ndarray,
+    r_cmp: np.ndarray,
+    z_cmp: np.ndarray,
+    *,
+    axis_r: float,
+    axis_z: float,
+    n_angles: int = 360,
+    grid_n: int = 512,
+) -> Dict[str, Any]:
+    """Pentland et al. (arXiv:2407.12432) boundary metrics ζ and η (Sec. 5).
+
+    ζ (eq. 5.1): largest Euclidean distance between corresponding (R, Z) points
+    on the two LCFS resampled at 360 equal geometric poloidal angles about the
+    magnetic axis (absolute rays, periodic ±2π angle extension so both curves
+    are evaluated on the same rays); returns max / p95 / median [m].
+    η (eq. 5.2): non-overlapping (symmetric-difference) area divided by the
+    SUM of the two domain areas, on a deterministic bounding-box grid —
+    dimensionless in [0, 1].
+
+    Deterministic (fixed grid, fixed angle set); returns nulls + reason when
+    inputs are unusable — never invents an axis or a metric.
+    """
+    out: Dict[str, Any] = {
+        "zeta_max_m": None,
+        "zeta_p95_m": None,
+        "zeta_median_m": None,
+        "n_angles": 0,
+        "eta_domain_mismatch": None,
+        "eta_grid_n": int(grid_n),
+        "reference": "Pentland et al. arXiv:2407.12432 Sec. 5 (zeta ~3.5 cm, eta <= 0.01)",
+        "note": None,
+    }
+    ar = _finite(axis_r)
+    az = _finite(axis_z)
+    if ar is None or az is None:
+        out["note"] = "magnetic_axis_unavailable_for_zeta"
+        return out
+    a_r, a_z = _closed_loop(r_ref, z_ref)
+    b_r, b_z = _closed_loop(r_cmp, z_cmp)
+    if a_r.size < 4 or b_r.size < 4:
+        out["note"] = "lcfs_polyline_too_short"
+        return out
+
+    # --- zeta: resample both at equal geometric angles about the axis -------
+    ang_a = np.unwrap(np.arctan2(a_z - az, a_r - ar))
+    ang_b = np.unwrap(np.arctan2(b_z - az, b_r - ar))
+    if ang_a[-1] < ang_a[0]:
+        a_r, a_z, ang_a = a_r[::-1], a_z[::-1], ang_a[::-1]
+    if ang_b[-1] < ang_b[0]:
+        b_r, b_z, ang_b = b_r[::-1], b_z[::-1], ang_b[::-1]
+    span_a = float(ang_a[-1] - ang_a[0])
+    if not (2.0 * math.pi * 0.75 <= abs(span_a) <= 2.0 * math.pi * 1.25):
+        out["note"] = "reference_polyline_angle_span_not_2pi"
+        return out
+    # Periodic ±2π extension so any absolute angle pairs with the point on the
+    # same geometric ray — the two curves' polylines start at unrelated
+    # positions, and a naive single-window interp silently clamps half the
+    # circle (pairing opposite sides of the boundary).
+    def _ext(ang: np.ndarray, rr: np.ndarray, zz: np.ndarray):
+        shift = np.array([-2.0 * math.pi, 0.0, 2.0 * math.pi])
+        ang_e = np.concatenate([ang + s for s in shift])
+        rr_e = np.tile(rr, 3)
+        zz_e = np.tile(zz, 3)
+        order = np.argsort(ang_e)
+        return ang_e[order], rr_e[order], zz_e[order]
+
+    ang_a_e, ar_e, az_e = _ext(ang_a, a_r, a_z)
+    ang_b_e, br_e, bz_e = _ext(ang_b, b_r, b_z)
+    theta = np.linspace(0.0, 2.0 * math.pi, int(n_angles), endpoint=False)
+    ca_r = np.interp(theta, ang_a_e, ar_e)
+    ca_z = np.interp(theta, ang_a_e, az_e)
+    cb_r = np.interp(theta, ang_b_e, br_e)
+    cb_z = np.interp(theta, ang_b_e, bz_e)
+    d = np.hypot(ca_r - cb_r, ca_z - cb_z)
+    d = d[np.isfinite(d)]
+    if d.size:
+        out["zeta_max_m"] = float(np.max(d))
+        out["zeta_p95_m"] = float(np.percentile(d, 95.0))
+        out["zeta_median_m"] = float(np.median(d))
+        out["n_angles"] = int(d.size)
+
+    # --- eta: symmetric-difference / SUM of areas on a deterministic grid ----
+    try:
+        from matplotlib.path import Path as _MplPath
+    except Exception:
+        out["note"] = (out.get("note") or "") + ";eta_requires_matplotlib"
+        return out
+    all_r = np.concatenate([a_r, b_r])
+    all_z = np.concatenate([a_z, b_z])
+    r0, r1 = float(np.min(all_r)), float(np.max(all_r))
+    z0, z1 = float(np.min(all_z)), float(np.max(all_z))
+    if not (r1 > r0 and z1 > z0):
+        out["note"] = (out.get("note") or "") + ";eta_degenerate_bbox"
+        return out
+    mr = 0.05 * (r1 - r0)
+    mz = 0.05 * (z1 - z0)
+    gx = np.linspace(r0 - mr, r1 + mr, int(grid_n))
+    gy = np.linspace(z0 - mz, z1 + mz, int(grid_n))
+    GX, GZ = np.meshgrid(gx, gy, indexing="ij")
+    pts = np.column_stack([GX.ravel(), GZ.ravel()])
+    inside_a = _MplPath(np.column_stack([a_r, a_z])).contains_points(pts)
+    inside_b = _MplPath(np.column_stack([b_r, b_z])).contains_points(pts)
+    n_a = int(np.count_nonzero(inside_a))
+    n_b = int(np.count_nonzero(inside_b))
+    n_ab = int(np.count_nonzero(inside_a & inside_b))
+    # Paper eq. 5.2: non-overlapping area / SUM of the two areas (|A1| + |A2|).
+    area_sum = n_a + n_b
+    if area_sum <= 0:
+        out["note"] = (out.get("note") or "") + ";eta_empty_domains"
+        return out
+    symdiff = n_a + n_b - 2 * n_ab
+    out["eta_domain_mismatch"] = float(symdiff) / float(area_sum)
+    return out
+
+
 def _finite(x: Any) -> Optional[float]:
     try:
         v = float(x)
@@ -334,6 +463,7 @@ def build_shape_scorecard(
         _row("R_out_midplane", None, fg.get("R_out_m"), "m")
 
     lcfs_metrics: Dict[str, Any] = {}
+    zeta_eta: Dict[str, Any] = {}
     if efit_lcfs is not None and freegsnke_lcfs is not None:
         lcfs_metrics = polyline_mean_nearest_distance_m(
             efit_lcfs[0], efit_lcfs[1], freegsnke_lcfs[0], freegsnke_lcfs[1]
@@ -349,11 +479,46 @@ def build_shape_scorecard(
         rows[-1]["delta_freegsnke_minus_efit"] = None
         rows[-1]["note"] = "symmetric mean nearest-neighbour LCFS distance"
 
+        # Pentland Sec. 5 boundary metrics (zeta: equal-angle max distance;
+        # eta: domain mismatch fraction). Angle reference = archive magnetic
+        # axis when cited; else null + reason (never invent an axis).
+        axis_r = _finite(efit_scalars.get("magnetic_axis_r"))
+        axis_z = _finite(efit_scalars.get("magnetic_axis_z"))
+        if axis_r is None or axis_z is None:
+            axis_r = _finite(fg.get("magnetic_axis_r"))
+            axis_z = _finite(fg.get("magnetic_axis_z"))
+        zeta_eta = pentland_zeta_eta(
+            efit_lcfs[0],
+            efit_lcfs[1],
+            freegsnke_lcfs[0],
+            freegsnke_lcfs[1],
+            axis_r=float("nan") if axis_r is None else axis_r,
+            axis_z=float("nan") if axis_z is None else axis_z,
+        )
+        if zeta_eta.get("zeta_max_m") is not None:
+            _row("lcfs_zeta_max", None, zeta_eta.get("zeta_max_m"), "m")
+            rows[-1]["efit_archive"] = None
+            rows[-1]["delta_freegsnke_minus_efit"] = None
+            rows[-1]["note"] = (
+                "max boundary distance at equal geometric poloidal angles about the "
+                "magnetic axis (Pentland eq. 5.1); reference <0.035 m"
+            )
+        if zeta_eta.get("eta_domain_mismatch") is not None:
+            _row("lcfs_eta_domain_mismatch", None, zeta_eta.get("eta_domain_mismatch"), "")
+            rows[-1]["efit_archive"] = None
+            rows[-1]["delta_freegsnke_minus_efit"] = None
+            rows[-1]["note"] = (
+                "non-overlapping area / sum of the two domain areas "
+                "(Pentland eq. 5.2); "
+                "reference <= 0.01"
+            )
+
     if compare_mode == "forward_replay":
         mode_note = (
             "forward_replay: FreeGSNKE forward GS at compare time driven by measured PF "
             "currents (FAIR-MAST pf_active via coil_map) + ADR-004 profile_trajectory "
-            "(EFIT++ archive ConstrainPaxisIp fit), scored vs archived EFIT++ shapes. "
+            "(EFIT++ archive fit; basis declared — ConstrainPaxisIp or Lao85_np1), "
+            "scored vs archived EFIT++ shapes. "
             "This is the Pentland-style matched-drive compare (arXiv:2407.12432 spirit); "
             "remaining residual is solver/grid/basis/geometry — not unrelated currents/profiles."
         )
@@ -381,6 +546,7 @@ def build_shape_scorecard(
         "time_align_note": time_align_note,
         "efit_midplane": efit_mid,
         "lcfs_distance": lcfs_metrics,
+        "pentland_zeta_eta": zeta_eta,
         "freegsnke_shape_notes": list(fg.get("notes") or []),
         "freegsnke_physics_errors": fp_errors,
         "ip_closure": ip_closure,

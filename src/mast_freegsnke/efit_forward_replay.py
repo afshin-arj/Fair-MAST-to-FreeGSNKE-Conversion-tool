@@ -129,6 +129,7 @@ def run_efit_forward_replay(
     from .freegsnke_lcfs import lcfs_arrays_from_eq, persist_lcfs_from_eq, write_freegsnke_lcfs_csv
     from .physics_scalars import extract_physics_scalars, ip_closure
     from .planner_picard import load_grid_and_solver, solve_forward_gs_at_currents
+    from .profile_basis import profile_knobs_for_solve
     from .shape_scorecard import extract_freegsnke_shape_targets, shape_from_lcfs_polyline
 
     run_dir = Path(run_dir)
@@ -154,9 +155,7 @@ def run_efit_forward_replay(
         Ip = load_measured_ip_at_time(run_dir, float(t_s))
         knobs = resolve_forward_replay_profiles(run_dir, float(t_s))
         report["profile_source"] = knobs.get("source")
-        report["profile_knobs"] = {
-            k: float(knobs[k]) for k in ("paxis", "fvac", "alpha_m", "alpha_n")
-        }
+        report["profile_knobs"] = profile_knobs_for_solve(knobs)
         report["Ip_A"] = float(Ip)
         report["coil_currents_A"] = {k: float(v) for k, v in currents.items()}
     except Exception as e:
@@ -191,12 +190,7 @@ def run_efit_forward_replay(
             circuit_order=list(circuits),
             currents_A=currents,
             Ip_A=float(Ip),
-            profile_knobs={
-                "paxis": float(knobs["paxis"]),
-                "fvac": float(knobs["fvac"]),
-                "alpha_m": float(knobs["alpha_m"]),
-                "alpha_n": float(knobs["alpha_n"]),
-            },
+            profile_knobs=profile_knobs_for_solve(knobs),
             grid=grid,
             solver_spec=solv,
         )
@@ -294,6 +288,12 @@ def run_efit_forward_replay(
         )
 
         _uauth_path = resolve_authority_path(inputs, repo_root)
+        if _uauth_path is not None and str(knobs.get("basis") or "ConstrainPaxisIp") != "ConstrainPaxisIp":
+            # The scalar-perturbation budget assumes ConstrainPaxisIp knobs; a
+            # Lao85 trajectory cannot be perturbed this way. Skip honestly —
+            # never silently re-solve with a substituted basis.
+            report["notes"].append("uncertainty_budget_skipped:basis_not_ConstrainPaxisIp")
+            _uauth_path = None
         if _uauth_path is not None:
             _uauth = load_uncertainty_authority(_uauth_path)
             _base_inputs: Dict[str, float] = {
@@ -397,12 +397,7 @@ def run_efit_forward_replay(
                     circuit_order=list(circuits),
                     currents_A=currents,
                     Ip_A=float(Ip),
-                    profile_knobs={
-                        "paxis": float(knobs["paxis"]),
-                        "fvac": float(knobs["fvac"]),
-                        "alpha_m": float(knobs["alpha_m"]),
-                        "alpha_n": float(knobs["alpha_n"]),
-                    },
+                    profile_knobs=profile_knobs_for_solve(knobs),
                     grid=grid,
                     solver_spec=solv,
                     psi_perturbation=spec,
@@ -455,10 +450,8 @@ def run_efit_forward_replay(
         "Ip": float(Ip),
         "coil_currents": {k: float(v) for k, v in currents.items()},
         "profile_kwargs": {
-            "paxis": float(knobs["paxis"]),
+            **profile_knobs_for_solve(knobs),
             "Ip": float(Ip),
-            "alpha_m": float(knobs["alpha_m"]),
-            "alpha_n": float(knobs["alpha_n"]),
         },
         "fvac": float(knobs["fvac"]),
         "lcfs_R": np.asarray(rr, dtype=float),
@@ -506,6 +499,18 @@ def run_efit_forward_replay(
     report["ok"] = True
     report["status"] = "ok"
     report["converged"] = bool(gs.get("converged", True))
+    try:
+        _rel = gs.get("rel_change")
+        report["rel_change"] = float(_rel) if _rel is not None else None
+    except (TypeError, ValueError):
+        report["rel_change"] = None
+    if not report["converged"]:
+        report["notes"].append(
+            "gs_stalled_above_declared_tol: relative_change did not reach "
+            "solver.forward_target_relative_tolerance within "
+            "max_solving_iterations; boundary is the solver's fixed point "
+            "(verify stability by re-running with a higher iteration budget)"
+        )
     report["lcfs_n_points"] = int(len(rr))
     report["notes"].append(
         "Pentland-style drive: measured PF currents + ADR-004 profile_trajectory "
@@ -575,6 +580,7 @@ def _solve_via_freegsnke_venv(
     import tempfile
 
     from .freegsnke_runner import resolve_freegsnke_python
+    from .profile_basis import profile_knobs_for_solve
 
     root = Path(repo_root).resolve() if repo_root else Path(__file__).resolve().parents[2]
     py = resolve_freegsnke_python(freegsnke_python, root)
@@ -582,12 +588,7 @@ def _solve_via_freegsnke_venv(
         "machine_dir": str(Path(machine_dir).resolve()),
         "currents": {k: float(v) for k, v in currents.items()},
         "Ip": float(Ip),
-        "knobs": {
-            "paxis": float(knobs["paxis"]),
-            "fvac": float(knobs["fvac"]),
-            "alpha_m": float(knobs["alpha_m"]),
-            "alpha_n": float(knobs["alpha_n"]),
-        },
+        "knobs": profile_knobs_for_solve(knobs),
         "grid": grid,
         "solv": solv,
         "t_s": float(t_s),
@@ -602,9 +603,9 @@ import json, pickle
 from pathlib import Path
 import numpy as np
 from freegsnke import build_machine, equilibrium_update, GSstaticsolver
-from freegsnke.jtor_update import ConstrainPaxisIp
 from mast_freegsnke.freegsnke_lcfs import lcfs_arrays_from_eq
 from mast_freegsnke.physics_scalars import extract_physics_scalars
+from mast_freegsnke.profile_basis import make_profiles
 pay = json.loads(Path({str(pay_path)!r}).read_text(encoding="utf-8"))
 md = Path(pay["machine_dir"])
 tokamak = build_machine.tokamak(
@@ -628,10 +629,7 @@ if pert:
     from mast_freegsnke.uniqueness_sweep import apply_psi_perturbation
     apply_psi_perturbation(eq, pert, pay["Ip"])
 k = pay["knobs"]
-profiles = ConstrainPaxisIp(
-    eq=eq, paxis=float(k["paxis"]), Ip=float(pay["Ip"]),
-    fvac=float(k["fvac"]), alpha_m=float(k["alpha_m"]), alpha_n=float(k["alpha_n"]),
-)
+profiles = make_profiles(eq=eq, Ip=float(pay["Ip"]), knobs=k)
 GS = GSstaticsolver.NKGSsolver(eq)
 tol = float(pay["solv"].get("forward_target_relative_tolerance", 1e-6))
 maxit = int(pay["solv"].get("max_solving_iterations", 50))

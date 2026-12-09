@@ -1,19 +1,19 @@
-{
-  "authority_name": "profile_trajectory",
-  "authority_version": "1.1.0",
-  "enabled": true,
-  "require": false,
-  "source": "fairmast_level2_equilibrium",
-  "equilibrium_group": "equilibrium",
-  "basis_type": "ConstrainPaxisIp",
-  "fit_mode": "auto",
-  "knot_policy": "linspace_window_inclusive",
-  "n_knots": 21,
-  "interpolation": "linear",
-  "wmhd_var": "wmhd",
-  "pprime_vars": ["pprime", "p_prime", "p'"],
-  "ffprime_vars": ["ffprime", "ff_prime", "ff'"],
-  "psi_n_vars": ["psi_n", "psin", "normalized_poloidal_flux"],
-  "scalar_bridge_formula": "paxis(t)=paxis_ref*wmhd(t)/wmhd_ref",
-  "notes": "ADR-004 Phase 1 / v1.1. auto prefers archive_profiles when EFIT++ pprime exists (α fitted to cited p′; fvac held from execution_authority; ffprime residual recorded only). Else scalar_bridge scales paxis∝wmhd with authority α held — never invent α. require=false soft-skips when archive lacks wmhd/pprime."
-}
+{
+  "authority_name": "profile_trajectory",
+  "authority_version": "1.2.0",
+  "enabled": true,
+  "require": false,
+  "source": "fairmast_level2_equilibrium",
+  "equilibrium_group": "equilibrium",
+  "basis_type": "Lao85_np1",
+  "fit_mode": "auto",
+  "knot_policy": "linspace_window_inclusive",
+  "n_knots": 21,
+  "interpolation": "linear",
+  "wmhd_var": "wmhd",
+  "pprime_vars": ["pprime", "p_prime", "p'", "dpressure_dpsi"],
+  "ffprime_vars": ["ffprime", "ff_prime", "ff'", "f_df_dpsi"],
+  "psi_n_vars": ["psi_n", "psin", "normalized_poloidal_flux", "psi_norm"],
+  "scalar_bridge_formula": "paxis(t)=paxis_ref*wmhd(t)/wmhd_ref",
+  "notes": "ADR-004 Phase 1 / v1.2. Shipped default basis Lao85_np1: the Lao 1985 np=nF=1 polynomial used by magnetics-only EFIT++ (Pentland et al. Sec. 4), least-squares fitted to cited archive dpressure_dpsi/f_df_dpsi on psi_norm (fit_mode archive_lao_np1); paxis from int p' dpsi over the archive's own psi_axis-psi_xpoint. FAIR-MAST variable names included (dpressure_dpsi/f_df_dpsi/psi_norm). auto selects per basis: Lao85_np1 -> archive_lao_np1; ConstrainPaxisIp -> archive_profiles (alpha_m/alpha_n fitted to cited p') else scalar_bridge (paxis proportional to wmhd, authority alpha held - never invent alpha). A declared basis the archive cannot supply soft-skips (require=false) or blocks (require=true) - never silently downgrades to another basis; a fit_mode/basis mismatch is a blocking error."
+}

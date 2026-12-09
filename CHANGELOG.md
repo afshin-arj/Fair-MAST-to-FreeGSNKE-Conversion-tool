@@ -1,3 +1,38 @@
+## 11.40.0 - Lao85_np1 profile basis (EFIT++'s own np=nF=1), ζ/η scorecard metrics, honest EFIT-mode label
+
+### Physics fix: the profile basis (root cause of the partial EFIT++ shape agreement)
+- **New** `profile_basis.py`: one explicit construction path for every solve — `make_profiles(eq, Ip, knobs)` + `profile_knobs_for_solve(knobs)`. The basis is a declared tag (`ConstrainPaxisIp` | `Lao85_np1`); an unknown basis or missing/invalid Lao coefficients raises instead of ever substituting another basis (law 3).
+- **New fit mode `archive_lao_np1`** (policy **v1.2.0**): per-knot deterministic least-squares fit of the **Lao (1985) np=nF=1 polynomial** to the cited archive `dpressure_dpsi` / `f_df_dpsi` on `psi_norm` — exactly what magnetics-only EFIT++ uses (Pentland et al. arXiv:2407.12432, Sec. 4) and exactly what the paper passes into FreeGSNKE's `Lao85` class (`alpha_logic=True` appends the −Σα term so p′(1)=FF′(1)=0). `paxis_Pa` = |∫p′ dψ̃| × the archive's own Δψ (ψ bilinearly sampled at `magnetic_axis_r/z` vs `x_point_r/z` in the `psi` field) — no invented numbers; provenance records the model, source, and Δψ per knot.
+- **Wiring bug fixed**: the authority's variable lists never contained the FAIR-MAST names (`dpressure_dpsi`, `f_df_dpsi`, `psi_norm`), so `auto` could never leave `scalar_bridge` on real data. v1.2.0 ships them; `auto` now selects in capability order (declared Lao basis → `archive_lao_np1` when both profiles exist; `ConstrainPaxisIp` → `archive_profiles` when p′ exists; else `scalar_bridge`). A declared `Lao85_np1` basis with an insufficient archive soft-skips/blocks — never silently downgrades — and a fit-mode × basis mismatch is a blocking `ProfileFitError`.
+- **Every trajectory consumer now routes through `make_profiles` / `profile_knobs_for_solve`**: `planner_picard.resolve_profile_knobs` + `solve_forward_gs_at_currents` (Picard, forward replay in-process), `efit_forward_replay` (report, solve calls, uniqueness-sweep roots, uncertainty budget, venv payload + subprocess script), and `templates/forward_run.py.tpl` (t0 seed, sample worker, per-time audit). `interpolate_profile_at` returns the basis tag plus component-wise interpolated `lao_alpha`/`lao_beta`. The inverse-IC dump seed stays explicitly `ConstrainPaxisIp`.
+- **Approximations are recorded and disclosed, never silent**: every Lao85 knot also carries the best-fit monotone `(αm, αn)` (with rms in `residual`) for ConstrainPaxisIp-only consumers. The evolutive nlstepper is ConstrainPaxisIp-only (α_m/α_n linearization), so it consumes that approximation with a `[NOTICE]` at load, `evolutive_meta.json.profile_policy.profile_trajectory_basis_used_by_nlsteepper = ConstrainPaxisIp_monotone_approximation`, and a `limitations` entry. The A5 uncertainty budget **skips** Lao trajectories (`uncertainty_budget_skipped:basis_not_ConstrainPaxisIp`) rather than re-solving under a substituted basis. `science_audit.profile_trajectory_audit` surfaces `basis_type` + an `archive_lao_np1` note.
+- **Latent serializer bug fixed**: knot `residual` mixes provenance strings (`alphas_source`) with float metrics, but write/load cast every value to `float` — previously unreachable only because FAIR-MAST `auto` never left `scalar_bridge`. Strings now round-trip; floats stay floats.
+
+### Scorecard: the paper's own boundary metrics
+- `shape_scorecard.pentland_zeta_eta` computes **ζ** (eq. 5.1: max / p95 / median distance between the two LCFS resampled at 360 equal geometric poloidal angles about the magnetic axis, with periodic ±2π angle extension so both curves are evaluated on the same absolute rays — a naive single-window interp silently clamps half the circle and pairs opposite sides of the boundary, which the test suite now pins) and **η** (eq. 5.2: non-overlapping area / **sum** of the two domain areas, on a deterministic grid). Reported as `pentland_zeta_eta` plus rows `lcfs_zeta_max` (reference < 0.035 m) and `lcfs_eta_domain_mismatch` (reference ≤ 0.01). Missing/unusable axis → ζ null with a reason; identical boundaries → exactly 0. matplotlib imported function-locally.
+- `efit_forward_replay` now records `rel_change` in `FORWARD_REPLAY.json` and adds the note `gs_stalled_above_declared_tol` when the solve does not reach the declared tolerance — the fixed point is reported, never rounded up to "converged".
+
+### Honesty fix: SUMMARY EFIT-mode label
+- `shot_summary` no longer hardcodes `Mode: **reconstruction_vs_archive** (not Pentland forward-replay)`. It reads `04_efit_compare/shape_scorecard.json.compare_mode` (fallback `efit_snapshot.json.scorecard_source`) and renders the forward_replay / reconstruction / not-yet-run wording truthfully.
+
+### Validation on shot 30201 (measured, before vs after, identical method)
+Rebuilt the trajectory as `archive_lao_np1` and re-ran the forward replay (measured PF + EFIT profiles at t=0.29 s, machine_authority, declared numerics) in a copy of the run inputs — original `SHOT/30201` untouched. Lao fit rms **1.95e-08** (p′) / **1.09e-08** (FF′) — the archive *is* np=1 — versus monotone-family rms 0.336; paxis 20.9 kPa (archive ∫p′dψ over Δψ=0.0883) vs the old scalar-bridge 8.8 kPa.
+
+| metric (paper def.) | before (scalar_bridge) | after (Lao85_np1) | paper |
+|---|---|---|---|
+| ζ_max [m] | 0.375 | **0.160** | < 0.035 |
+| ζ_p95 [m] | 0.330 | **0.107** | — |
+| ζ_median [m] | 0.222 | **0.031** | < 0.01 |
+| η | 0.219 | **0.049** | ≤ 0.01 |
+| mean NN [m] | 0.153 | **0.038** | — |
+| max NN [m] | 0.319 | **0.159** | — |
+
+Honest residuals: the GS solve **stalls** at `rel_change=4.7e-3` against the declared 1e-6 (`converged=false`, recorded with the `gs_stalled_above_declared_tol` note; the boundary is identical at 50 vs 200 iterations, i.e. a fixed point, and the uniqueness sweep is honestly `inconclusive` at 50 iterations); the remaining 4–5× gap to paper-grade ζ/η is consistent with the known structural limits (n_passive=0, machine/current assignment vs the paper's full MAST-U + EFIT-fitted asymmetric drive).
+
+### Validate
+- New `tests/test_lao_np1_basis.py` (17): exact recovery of injected Lao coefficients + paxis integral on a synthetic FAIR-MAST-style archive (incl. the real `(z, major_radius, time)` ψ-dim order), auto-mode selection by basis, `ffprime`-missing soft-skip, basis × fit-mode mismatch fail-fast, `make_profiles` fail-fast (stub freegsnke modules), ζ/η vs analytic concentric circles and identical polylines, scorecard row wiring, the three label outcomes, template routing, and science-audit surfacing.
+- Updated: policy version assertions → **v1.2.0** (`test_forward_modes_1127`); scalar/archive/stage tests pin their basis explicitly. Full suite (dev): **624 passed, 1 skipped**. Environment note: the dev venv had drifted from `pyproject.toml` (missing declared `scipy`) — restored; no production code depends on the drift. Version **11.40.0**.
+
 ## 11.39.0 - Tier-2 science hardening: forward-solve uniqueness basin sweep (#5) + cohort validation study (#6)
 
 ### #5 — Forward-solve uniqueness basin sweep (measured root discrimination)

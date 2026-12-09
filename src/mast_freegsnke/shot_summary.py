@@ -26,7 +26,7 @@ _KNOWN_LIMITATIONS = [
     "FreeGSNKE Inverse stops on GS residual / relative ψ update only; constraint loss and DN X/O placement are scored by declared inverse_shape_acceptance (not a FreeGSNKE stop). GS ok ≠ automatic DN success.",
     "Static Forward: t0 uses Inverse dump currents (+ dump ψ IC by default); window uses solver.forward_window_currents (default measured_pf; optional inverse_dump_currents = shape DEMO only). Forward plots must use live Forward LCFS (never Inverse dump LCFS); measured-PF Forward is not Inverse DN success (science_audit forward_gate.not_inverse_dn_peer=true). Live LCFS polylines are clipped to the GS domain (R>Rmin, R>0) so separatrix rays through the solenoid are not drawn as plasma. n_converged counts tol-met GS only.",
     "Evolutive frames use live Evolutive LCFS only (never Inverse dump LCFS / Inverse null targets). Primary KPIs under default clamp: clamp_tautology / n_passive / early_stop / Raxis drift — not Ip RMS. Opt-in clamp_ip_to_measured=false → ip_free_evolution (not happy-path default). early_stop=axis_drift is not an Ip-collapse claim (n_passive=0 soft-stop common). Evolutive stays soft-stop until cited ρ exists.",
-    "profile_trajectory: richer α only from cited EFIT++ pprime (archive_profiles); scalar_bridge holds authority α — never invent α.",
+    "profile_trajectory: fitted α/β only from cited EFIT++ archive profiles — archive_lao_np1 (Lao np=1 basis, magnetics-only EFIT++ basis) or archive_profiles (ConstrainPaxisIp monotone fit); scalar_bridge holds authority α — never invent α.",
     "Equilibrium GIFs are presentation annexes — not a substitute for residual metrics or Ip match. Curated plots draw structure-masked open-field contours (inside limiter; NaN through solenoid/PF coils) — Inverse/Forward/Evolutive.",
     "04_efit_compare uses FAIR-MAST Level-2 EFIT++ archive products — not a live efit-ai Fortran solve.",
 ]
@@ -197,6 +197,28 @@ def write_shot_expert_overlay(
 
     ohmic_list = ", ".join(ohmic.get("ohmic_circuits") or []) or "(none)"
     meas_v = ", ".join(ohmic.get("measured_voltage_circuits") or []) or "(none)"
+
+    # EFIT compare mode — read from actual scorecard/snapshot (never hardcoded).
+    _sc = _safe_load_json(run_dir / "04_efit_compare" / "shape_scorecard.json") or {}
+    _snap = _safe_load_json(run_dir / "04_efit_compare" / "efit_snapshot.json") or {}
+    _mode = str(_sc.get("compare_mode") or _snap.get("scorecard_source") or "")
+    if _mode == "forward_replay":
+        efit_mode_line = (
+            "Mode: **forward_replay** (Pentland-style matched drive: measured PF + "
+            "ADR-004 profile_trajectory → FreeGSNKE forward GS; arXiv:2407.12432). "
+            "ψ in **Wb/2π**."
+        )
+    elif _mode in ("reconstruction_vs_archive", "reconstruction"):
+        efit_mode_line = (
+            "Mode: **reconstruction_vs_archive** (not Pentland forward-replay). "
+            "ψ in **Wb/2π**."
+        )
+    else:
+        efit_mode_line = (
+            "Mode: not determined — `04_efit_compare/` has no shape_scorecard.json / "
+            "efit_snapshot.json yet (run with `compare_efit_archive=true`). "
+            "ψ in **Wb/2π**."
+        )
 
     evo_ip_lines = [
         f"| status | {evo_ip.get('status', '—')} | clamp_tautology = not circuit validation; "
@@ -479,7 +501,7 @@ def write_shot_expert_overlay(
             "## EFIT++ archive compare (ADR-002)",
             "",
             "See `04_efit_compare/COMPARE.md` and `04_efit_compare/shape_scorecard.csv` when `compare_efit_archive=true`.",
-            "Mode: **reconstruction_vs_archive** (not Pentland forward-replay). ψ in **Wb/2π**.",
+            efit_mode_line,
             "Labels are FreeGSNKE vs FAIR-MAST EFIT++ archive — not efit-ai / Py-EFIT.",
             "",
             "## Presentation annex (GIFs)",

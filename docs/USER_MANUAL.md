@@ -1,6 +1,6 @@
 # Fair-MAST → FreeGSNKE — User Manual
 
-**Version:** 11.39.0  
+**Version:** 11.40.0  
 **Audience:** fusion researchers, data engineers, and reviewers who need a shot-only, authority-bound path from classic MAST Level-2 data to FreeGSNKE reconstructions  
 **North star:** enter a MAST shot number; everything else is automatic  
 
@@ -269,7 +269,7 @@ Authorities are the scientific “constitution” of a run. Defaults live under 
 | `diagnostic_calibration.json` | Optional real V→physical scales (never invent) |
 | `shape_targets_authority.json` | Inverse shape targets |
 | `evolutive_authority.json` | Evolutive stepper / soft-stop knobs |
-| `profile_trajectory_authority.json` | Profile trajectory build |
+| `profile_trajectory_authority.json` | Profile trajectory build (basis `ConstrainPaxisIp` or `Lao85_np1`, fit mode `auto`/`archive_profiles`/`archive_lao_np1`/`scalar_bridge`) |
 | `planner_authority.json` | Planner enablement and method knobs |
 | `circuit_dynamics_authority.json` | Circuit dynamics / RI terms |
 | `coil_limits_authority.json` | Coil current/voltage limits for planner |
@@ -350,6 +350,25 @@ Annex plots and gap labels (bias, RI, L dI/dt, same-sign honesty) live under pla
 ### EFIT (ADR-002)
 
 `compare_efit_archive: true` compares FreeGSNKE outputs to FAIR-MAST Level-2 **archived** EFIT++ fields. This is Windows-friendly insight, **not** a live EFIT++ / Py-EFIT / efit-ai run (ADR-003 rejects those on the happy path).
+
+### Profile basis: Lao85_np1 (the EFIT++ basis itself)
+
+`configs/profile_trajectory_authority.json` (policy **v1.2.0**) declares which FreeGSNKE profile basis the forward replay is driven with:
+
+| `basis_type` | `fit_mode` | What it does |
+|--------------|-----------|--------------|
+| `ConstrainPaxisIp` | `archive_profiles` | Fits the monotone `(1−ψ^αm)^αn` family to cited archive p′ (shape family is structurally monotone — documented limitation). |
+| `Lao85_np1` | `archive_lao_np1` | Least-squares fit of the **Lao (1985) np=nF=1 polynomial** to cited `dpressure_dpsi` / `f_df_dpsi` on `psi_norm` — the exact basis magnetics-only EFIT++ uses and the one Pentland et al. (Sec. 4) pass into FreeGSNKE's `Lao85` class. `paxis` = ∫p′dψ over the archive's own Δψ (ψ at magnetic axis vs X-point). |
+| either | `auto` | Capability order: declared Lao basis → `archive_lao_np1` when both profiles exist; `ConstrainPaxisIp` → `archive_profiles` when p′ exists; else `scalar_bridge` (paxis ∝ wmhd, authority α held). |
+
+Honesty rules:
+
+- A declared basis that the archive cannot support **soft-skips** (`require=false`) or **blocks** (`require=true`) — `auto` never silently downgrades a declared `Lao85_np1` to another basis, and a fit-mode/basis mismatch is a blocking error.
+- Every Lao85 knot also records a best-fit monotone `(αm, αn)` (with fit rms) for ConstrainPaxisIp-only consumers. The evolutive nlstepper uses it **with disclosure** (`profile_trajectory_basis_used_by_nlsteepper` in `evolutive_meta.json`); the forward replay uses the Lao basis itself. All solves route through `make_profiles` — an unsupported basis fails fast instead of substituting.
+
+### Boundary metrics ζ and η (paper's own scorecard)
+
+`shape_scorecard.json` reports the Pentland et al. (arXiv:2407.12432, Sec. 5) boundary metrics: **ζ** — max/p95/median distance between the two LCFS resampled at equal geometric poloidal angles about the magnetic axis (rows `lcfs_zeta_max`, reference < 3.5 cm); **η** — domain mismatch fraction (symmetric difference / union on a deterministic grid, row `lcfs_eta_domain_mismatch`, reference ≤ 0.01). Missing magnetic axis → ζ is null with a reason, never an invented angle reference.
 
 ### Forward-solve uniqueness (basin sweep)
 
