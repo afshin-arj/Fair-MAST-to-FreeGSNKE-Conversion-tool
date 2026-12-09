@@ -2,16 +2,16 @@
 
 Answers "should the user even attempt this shot?" *before* any download or
 solve, using the declared ``configs/shot_catalogue.json`` snapshot (programme,
-objective, analysed-file counts — never fetched at runtime).
+objective, analysed-file counts - never fetched at runtime).
 
 Philosophy
 ----------
-- **Report-only.** Advisories never flip ``suitable`` — data availability
+- **Report-only.** Advisories never flip ``suitable`` - data availability
   remains the blocking gate in ``shot_suitability`` (law 3: block only on
   certain facts). A commissioning-labelled shot that somehow has full Level-2
   data still runs; the operator simply knew beforehand.
 - **Declared rules.** Every classification is a keyword/regex in the tables
-  below — auditable, no magic. Matched keywords are echoed in each advisory
+  below - auditable, no magic. Matched keywords are echoed in each advisory
   so a reviewer can see *why* a tier was assigned (law 6).
 - **Honest unknowns.** Catalogue gaps / out-of-range shots get
   ``unknown_provenance`` instead of a guessed verdict (law 4); a missing
@@ -37,10 +37,10 @@ def _snapshot_path() -> Optional[Path]:
     return None
 
 
-# (code, severity, scope, keywords) — case-insensitive substring rules.
-# scope="programme": matched against the programme title ONLY (warn-tier rules —
+# (code, severity, scope, keywords) - case-insensitive substring rules.
+# scope="programme": matched against the programme title ONLY (warn-tier rules -
 #   objectives mix multiple day activities and would over-trigger).
-# scope="any": programme + objective (info-tier rules — softer claims).
+# scope="any": programme + objective (info-tier rules - softer claims).
 _KEYWORD_RULES: Tuple[Tuple[str, str, str, Tuple[str, ...]], ...] = (
     (
         "plasma_unlikely",
@@ -48,7 +48,7 @@ _KEYWORD_RULES: Tuple[Tuple[str, str, str, Tuple[str, ...]], ...] = (
         "programme",
         (
             "commissioning",
-            "comissioning",  # sic — catalogue typo (shot 19058)
+            "comissioning",  # sic - catalogue typo (shot 19058)
             "commission",
             "tf test",
             "sliding joint",
@@ -130,31 +130,31 @@ _TIER_ORDER: Tuple[Optional[str], ...] = (
 
 _MESSAGES = {
     "plasma_unlikely": (
-        "Programme/objective suggests non-plasma operations (matched {kw}) — a "
+        "Programme/objective suggests non-plasma operations (matched {kw}) - a "
         "FreeGSNKE equilibrium solve is likely inapplicable to this shot."
     ),
     "disruption_focus": (
-        "Programme focuses on disruptions/IREs (matched {kw}) — expect short or "
+        "Programme focuses on disruptions/IREs (matched {kw}) - expect short or "
         "quenching Ip windows; a formed-plasma analysis window may be absent."
     ),
     "wall_conditioning": (
-        "Wall-conditioning/boronisation campaign (matched {kw}) — low-Ip "
+        "Wall-conditioning/boronisation campaign (matched {kw}) - low-Ip "
         "conditioning plasmas; equilibrium quality may be marginal."
     ),
     "diagnostic_calibration": (
-        "Calibration campaign (matched {kw}) — plasma content varies by shot; "
+        "Calibration campaign (matched {kw}) - plasma content varies by shot; "
         "confirm a formed-plasma window before trusting an equilibrium."
     ),
     "external_3d_fields": (
-        "External 3D fields in programme (matched {kw}) — the axisymmetric "
+        "External 3D fields in programme (matched {kw}) - the axisymmetric "
         "Grad-Shafranov assumption may be imperfect for these shots."
     ),
     "no_analysed_files": (
-        "UKAEA Open Data lists 0 analysed files for this experiment — Level-2 "
+        "UKAEA Open Data lists 0 analysed files for this experiment - Level-2 "
         "data is likely absent for its shots."
     ),
     "unknown_provenance": (
-        "No catalogue entry for this shot — programme unknown; suitability "
+        "No catalogue entry for this shot - programme unknown; suitability "
         "cannot be pre-assessed here (data-availability checks still apply)."
     ),
 }

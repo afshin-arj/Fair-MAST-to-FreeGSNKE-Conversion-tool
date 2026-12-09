@@ -98,6 +98,18 @@ def test_screen_is_json_serializable_and_messages_formatted() -> None:
     assert msgs and msgs[0].startswith("plasma_unlikely: ")
 
 
+def test_all_advisory_message_templates_stay_ascii() -> None:
+    """cp1252 consoles must not crash when advisories are printed (CLI/interactive)."""
+    from mast_freegsnke.programme_screen import _MESSAGES
+
+    for tpl in _MESSAGES.values():
+        tpl.encode("ascii")
+    # and the rendered messages for every catalogue tier
+    for shot in (30201, 19032, 20935, 21794, 19111):
+        for m in screen_shot(shot, catalogue=CAT).messages():
+            m.encode("ascii")
+
+
 # ---------------------------------------------------------------------------
 # Wiring into shot_suitability / format / UI
 # ---------------------------------------------------------------------------

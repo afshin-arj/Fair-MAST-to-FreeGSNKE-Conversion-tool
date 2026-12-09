@@ -1,3 +1,27 @@
+## 11.38.0 - Tier-1 hardening: CI gate, offline execution preview, Greenwald density, published validation reference
+
+### CI gate (new)
+- `.github/workflows/ci.yml`: the full suite runs on **every push/PR to main** (windows-latest, Python 3.11, `pip install -e ".[dev,ui,zarr]"`) — the ship gate becomes automatic instead of a local habit. Data-cache-dependent tests carry `skipif` guards and skip honestly on clean runners.
+
+### Offline execution preview (`mast-freegsnke preview --shot N`)
+- **New** `mast_freegsnke/execution_preview.py` + CLI `preview`: forecasts every stage as `RUN` / `AFTER_DOWNLOAD` / `SOFT_SKIP` / `BLOCKED` / `OFF` from declared authorities + local cache + shipped catalogue — **no network, no solve**.
+- Fail-fast forecast (law 3): authority contradictions surface exactly as the pipeline would fail — `execute_planner=true` with `enabled=false`, or A5 `enabled=true` while `status=awaiting_authority` → `BLOCKED`. Soft-skips are named with their authority: ADR-006 GSFit (`awaiting_authority`), A5 uncertainty (`awaiting + enabled=false` → zero extra solves), evolutive passives (ADR-005 `awaiting_authority` → soft-stop).
+- Programme-screen advisories ride along (commissioning/0-file/RMP rows visible before download); table is ASCII-only for cp1252 consoles.
+
+### Greenwald density: last always-UNMEASURED flag now measured
+- **New** `efit_compare.load_greenwald_fraction()`: reads the UKAEA-published FAIR-MAST L2 `summary` pair `line_average_n_e / greenwald_density` (both m^-3; `ESM_NE_BAR` / `ESM_N_GREENWALD`) at the nearest **valid** sample to the window midpoint (n_G must be finite and > 0; NaN/zero samples skipped). No chord geometry, no Ip model invented — pure declared channels; missing group/channel/pair → `None` → declared UNMEASURED (never a silent 0).
+- `evaluate_physics_flags(density=...)`: n_e/n_G >= 1.0 → `info` (at/above nominal Greenwald), > 1.5 → `yellow` (density-limit risk region); the channel is echoed in every message for auditability and the `density` block persists in `physics_flags.json`.
+
+### Validation reference -> published paper
+- `efit_compare` authority **1.3**: `validation_reference` now cites the published **Phys. Scr. 100 025608 (2025), doi:10.1088/1402-4896/ada192** with the `arXiv:2407.12432` preprint retained — dataclass default, `from_dict` fallback, shipped config, and the validate() message updated together.
+
+### cp1252 honesty fix (latent from 11.37.0)
+- Programme-screen advisory message templates contained em-dashes that would crash Windows cp1252 consoles when CLI/interactive print advisories — all templates are now ASCII, guarded by a new test (alongside the existing `_GIF_EXPECTATION_ADVISORIES` guard).
+
+### Validate
+- New tests: `tests/test_execution_preview.py` (8), `tests/test_greenwald_density.py` (11), validation-reference test in `test_efit_compare_layout.py`, ASCII template guard in `test_programme_screen.py`.
+- Full suite: **541 passed, 1 skipped** (`python -m pytest -q`). Version **11.38.0**.
+
 ## 11.37.0 - Physics program (profile scalars, Ip closure, flags, golden shot, uncertainty) + pre-flight programme screen
 
 ### A1 — FreeGSNKE-side physics scalars (profile-level validation)

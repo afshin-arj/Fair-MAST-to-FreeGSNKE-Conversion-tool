@@ -1,6 +1,6 @@
 # Fair-MAST → FreeGSNKE — User Manual
 
-**Version:** 11.37.0  
+**Version:** 11.38.0  
 **Audience:** fusion researchers, data engineers, and reviewers who need a shot-only, authority-bound path from classic MAST Level-2 data to FreeGSNKE reconstructions  
 **North star:** enter a MAST shot number; everything else is automatic  
 
@@ -120,6 +120,18 @@ mast-freegsnke doctor --config configs/default.json
 ```
 
 Doctor reports Python packages, s5cmd, FreeGSNKE interpreter, and key authority paths.
+
+### Execution preview (know beforehand, offline)
+
+```bash
+mast-freegsnke preview --shot 30201 --config configs/default.json
+```
+
+Prints a stage-by-stage forecast — `RUN` / `AFTER_DOWNLOAD` / `SOFT_SKIP` / `BLOCKED` / `OFF` —
+derived only from declared authorities, the local cache, and the shot catalogue (no network, no
+solve): which stages will run, which soft-skip (ADR-006 GSFit, A5 uncertainty, evolutive
+passives), which would block on an uncited authority, plus the programme-screen advisories
+(commissioning / 0-file / RMP rows) for the shot.
 
 ---
 
