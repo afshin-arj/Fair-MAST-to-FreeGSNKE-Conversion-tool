@@ -46,7 +46,10 @@ class EfitCompareAuthority:
     label: str = "FAIR-MAST EFIT++ archive (not efit-ai Fortran)"
     tokamark_reference: str = "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark"
     fairmast_docs: str = "https://mastapp.site/level2-data.html"
-    validation_reference: str = "https://arxiv.org/html/2407.12432v4"
+    validation_reference: str = (
+        "https://doi.org/10.1088/1402-4896/ada192 (Phys. Scr. 100 025608, 2025); "
+        "preprint arXiv:2407.12432"
+    )
     compare_mode: str = "both"
     enable_forward_replay: bool = True
     require_forward_replay: bool = False
@@ -124,7 +127,9 @@ class EfitCompareAuthority:
         if not self.shape_scalars:
             raise EfitCompareError("shape_scalars must be non-empty (declare which EFIT fields to export)")
         if not str(self.validation_reference).strip():
-            raise EfitCompareError("validation_reference required (cite arXiv:2407.12432 or successor)")
+            raise EfitCompareError(
+                "validation_reference required (cite Phys. Scr. 100 025608, 2025 / arXiv:2407.12432 or successor)"
+            )
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -152,7 +157,11 @@ def load_efit_compare_authority(path: Path) -> EfitCompareAuthority:
         ),
         fairmast_docs=str(obj.get("fairmast_docs", "https://mastapp.site/level2-data.html")),
         validation_reference=str(
-            obj.get("validation_reference", "https://arxiv.org/html/2407.12432v4")
+            obj.get(
+                "validation_reference",
+                "https://doi.org/10.1088/1402-4896/ada192 (Phys. Scr. 100 025608, 2025); "
+                "preprint arXiv:2407.12432",
+            )
         ),
         compare_mode=str(obj.get("compare_mode", "both")),
         enable_forward_replay=bool(obj.get("enable_forward_replay", True)),
@@ -235,6 +244,72 @@ def _load_window_mid(run_dir: Path) -> Optional[float]:
         if "t_start" in w and "t_end" in w:
             return 0.5 * (float(w["t_start"]) + float(w["t_end"]))
     return None
+
+
+def load_greenwald_fraction(
+    cache_dir: Path, t_s: Optional[float], *, summary_group: str = "summary"
+) -> Optional[Dict[str, Any]]:
+    """Line-average / Greenwald density from FAIR-MAST L2 ``summary`` (ESM pair).
+
+    ``fraction = line_average_n_e / greenwald_density`` — both UKAEA-published
+    channels (units m^-3), so no chord geometry or Ip model is invented here.
+
+    Returns ``None`` when the group, the channels, or a finite positive pair
+    are absent — the caller then declares the Greenwald fraction UNMEASURED
+    (never a silent 0). Nearest-valid-sample policy matches the scorecard
+    ``nearest_to_window_midpoint`` time alignment.
+    """
+    if not _HAS_XR:
+        return None
+    zpath = Path(cache_dir) / f"{summary_group}.zarr"
+    if not zpath.is_dir():
+        return None
+    try:
+        ds = xr.open_zarr(zpath, consolidated=False)
+    except Exception:
+        return None
+    try:
+        if "line_average_n_e" not in ds or "greenwald_density" not in ds:
+            return None
+        t: Optional[np.ndarray] = None
+        if "time" in ds.coords:
+            t = np.asarray(ds.coords["time"].values, dtype=float)
+        else:
+            for d in ds["line_average_n_e"].dims:
+                if "time" in str(d).lower():
+                    t = np.arange(int(ds.sizes[d]), dtype=float)
+                    break
+        if t is None:
+            return None
+        ne = np.asarray(ds["line_average_n_e"].values, dtype=float).ravel()
+        ng = np.asarray(ds["greenwald_density"].values, dtype=float).ravel()
+        n = min(t.size, ne.size, ng.size)
+        t, ne, ng = t[:n], ne[:n], ng[:n]
+        valid = np.isfinite(ne) & np.isfinite(ng) & (ng > 0.0)
+        if not np.any(valid):
+            return None
+        if t_s is None:
+            idx = int(np.argmax(valid))
+        else:
+            cand = np.where(valid)[0]
+            idx = int(cand[int(np.argmin(np.abs(t[cand] - float(t_s))))])
+        ne_v, ng_v = float(ne[idx]), float(ng[idx])
+        return {
+            "ok": True,
+            "fraction": ne_v / ng_v,
+            "line_average_n_e": ne_v,
+            "greenwald_density": ng_v,
+            "t_s": float(t[idx]),
+            "channel": f"{summary_group}.line_average_n_e / {summary_group}.greenwald_density",
+            "source": "FAIR-MAST Level-2 summary (ESM_NE_BAR / ESM_N_GREENWALD)",
+        }
+    except Exception:
+        return None
+    finally:
+        try:
+            ds.close()
+        except Exception:
+            pass
 
 
 def _open_equilibrium(cache_dir: Path, group: str = "equilibrium") -> Any:
@@ -818,11 +893,18 @@ def run_efit_compare(
     # A3: report-only physics audit flags (never adjust the solve)
     from .physics_flags import evaluate_physics_flags
 
+    density: Optional[Dict[str, Any]] = None
+    try:
+        density = load_greenwald_fraction(cache_dir, t_query)
+    except Exception as e:  # pragma: no cover - defensive: reader is total
+        report.warnings.append(f"greenwald_load_failed:{type(e).__name__}:{e}")
+
     report.physics_flags = evaluate_physics_flags(
         scalars=(fwd_phys or {}).get("scalars"),
         archive_scalars=snap.get("scalars") or {},
         ip_closure=fwd_closure,
         passive_status=None,  # resolved at certify where science_audit is read
+        density=density,
     )
     flags_path = out / "physics_flags.json"
     flags_path.write_text(json.dumps(report.physics_flags, indent=2) + "\n", encoding="utf-8")

@@ -28,6 +28,16 @@ def test_shipped_efit_authority_validates() -> None:
     assert auth.enable_forward_replay is True
 
 
+def test_validation_reference_cites_published_paper() -> None:
+    """Published Phys. Scr. citation + retained preprint, in config AND default."""
+    repo = Path(__file__).resolve().parents[1]
+    auth = load_efit_compare_authority(repo / "configs" / "efit_compare_authority.json")
+    ref = auth.validation_reference
+    assert "10.1088/1402-4896/ada192" in ref  # published DOI (Phys. Scr. 100 025608, 2025)
+    assert "2407.12432" in ref  # preprint retained for traceability
+    assert "10.1088/1402-4896/ada192" in EfitCompareAuthority().validation_reference
+
+
 def test_authority_rejects_efit_ai_source() -> None:
     with pytest.raises(EfitCompareError, match="unsupported source"):
         EfitCompareAuthority(source="efit_ai_fortran").validate()

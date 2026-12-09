@@ -1,11 +1,11 @@
 {
   "authority_name": "efit_compare",
-  "authority_version": "1.2",
+  "authority_version": "1.3",
   "source": "fairmast_level2_equilibrium",
   "label": "FAIR-MAST EFIT++ archive (not efit-ai Fortran)",
   "tokamark_reference": "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark",
   "fairmast_docs": "https://mastapp.site/level2-data.html",
-  "validation_reference": "https://arxiv.org/html/2407.12432v4",
+  "validation_reference": "https://doi.org/10.1088/1402-4896/ada192 (Phys. Scr. 100 025608, 2025); preprint arXiv:2407.12432",
   "compare_mode": "both",
   "enable_forward_replay": true,
   "require_forward_replay": false,

@@ -28,6 +28,11 @@ BETA_N_TROYON_UPPER = 3.5
 Q0_SAWTOOTH = 1.0
 IP_CLOSURE_REL_PCT_RISK = 10.0
 ELONGATION_NO_PASSIVE_RISK = 1.4
+# Greenwald fraction (n_e / n_G): report-only regime context. n/n_G ~ 1 is the
+# nominal Greenwald density; >1.5 sits in density-limit/MARFE disruption
+# territory for classic tokamaks. Never a solve input.
+GREENWALD_INFO = 1.0
+GREENWALD_YELLOW = 1.5
 
 _NO_PASSIVE_STATUSES = {"awaiting_authority", "unknown", "none", "empty", "missing"}
 
@@ -59,11 +64,17 @@ def evaluate_physics_flags(
     archive_scalars: Optional[Dict[str, Any]] = None,
     ip_closure: Optional[Dict[str, Any]] = None,
     passive_status: Optional[str] = None,
+    density: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Evaluate report-only physics flags from derived scalars.
 
-    Returns ``{"flags": [...], "unmeasured": [...], "evaluated": [...]}``.
-    Missing inputs are declared in ``unmeasured`` — never silently passed.
+    ``density`` is the declared line-average/Greenwald block from
+    :func:`mast_freegsnke.efit_compare.load_greenwald_fraction` (``None`` or
+    ``ok=false`` keeps the Greenwald fraction in ``unmeasured``).
+
+    Returns ``{"flags": [...], "unmeasured": [...], "evaluated": [...],
+    "density": ...}``. Missing inputs are declared in ``unmeasured`` — never
+    silently passed.
     """
     flags: List[Dict[str, Any]] = []
     unmeasured: List[str] = []
@@ -140,12 +151,38 @@ def evaluate_physics_flags(
         if vflag is not None:
             flags.append(vflag)
 
-    # declared gap: no wired density channel -> Greenwald fraction is UNMEASURED
-    unmeasured.append(
-        "greenwald_fraction (no n_e channel wired into the pipeline — UNMEASURED, not 0)"
-    )
+    # density vs Greenwald limit (declared L2 summary channel)
+    dens_frac = None
+    if isinstance(density, dict) and density.get("ok"):
+        dens_frac = _finite(density.get("fraction"))
+    if dens_frac is None:
+        why = (
+            "no n_e channel wired into the pipeline"
+            if density is None
+            else str((density or {}).get("reason") or "density block unavailable")
+        )
+        unmeasured.append(f"greenwald_fraction ({why}) — UNMEASURED, not 0")
+    else:
+        evaluated.append("greenwald_fraction")
+        channel = str(density.get("channel") or "declared n_e channel")
+        if dens_frac > GREENWALD_YELLOW:
+            add(
+                "greenwald_fraction_above_1p5_density_limit_risk",
+                "yellow",
+                f"n_e/n_G={dens_frac:.2f} > {GREENWALD_YELLOW} (density-limit risk region; "
+                f"channel: {channel})",
+                dens_frac,
+            )
+        elif dens_frac >= GREENWALD_INFO:
+            add(
+                "greenwald_fraction_at_or_above_1",
+                "info",
+                f"n_e/n_G={dens_frac:.2f} >= {GREENWALD_INFO} (at/above nominal Greenwald "
+                f"density; channel: {channel})",
+                dens_frac,
+            )
 
-    return {"flags": flags, "unmeasured": unmeasured, "evaluated": evaluated}
+    return {"flags": flags, "unmeasured": unmeasured, "evaluated": evaluated, "density": density}
 
 
 def vertical_stability_flag(
