@@ -51,6 +51,12 @@ def _repo_configs_uncertainty() -> Optional[Path]:
     return cand if cand.is_file() else None
 
 
+# Repo-root fallback for the uniqueness-sweep authority (Tier-2 #5).
+def _repo_configs_uniqueness() -> Optional[Path]:
+    cand = Path(__file__).resolve().parents[2] / "configs" / "uniqueness_authority.json"
+    return cand if cand.is_file() else None
+
+
 @dataclass
 class StagePlan:
     stage: str
@@ -90,6 +96,7 @@ def build_execution_preview(
     *,
     cwd: Optional[Path] = None,
     uncertainty_authority_path: Optional[Path] = None,
+    uniqueness_authority_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Forecast stage outcomes for ``shot`` from declared authorities (offline)."""
     cwd = Path.cwd() if cwd is None else Path(cwd)
@@ -298,6 +305,81 @@ def build_execution_preview(
                     "uncertainty_authority",
                 )
             )
+
+    # --- #5 forward-solve uniqueness basin sweep (runs inside forward replay) ---
+    if not bool(getattr(cfg, "compare_efit_archive", False)):
+        stages.append(
+            StagePlan(
+                "uniqueness_sweep",
+                STATUS_OFF,
+                "compare_efit_archive=false (sweep runs inside forward replay)",
+            )
+        )
+    else:
+        us_path = uniqueness_authority_path or _repo_configs_uniqueness()
+        if us_path is None:
+            stages.append(
+                StagePlan("uniqueness_sweep", STATUS_OFF, "uniqueness_authority not found")
+            )
+        else:
+            try:
+                from .uniqueness_sweep import (
+                    UniquenessAuthorityError,
+                    load_uniqueness_authority,
+                )
+
+                uauth = load_uniqueness_authority(us_path)
+            except UniquenessAuthorityError as e:
+                stages.append(
+                    StagePlan(
+                        "uniqueness_sweep",
+                        STATUS_BLOCKED,
+                        f"uniqueness_authority invalid (fail fast): {e}",
+                        "uniqueness_authority",
+                    )
+                )
+            except Exception as e:  # noqa: BLE001
+                stages.append(
+                    StagePlan(
+                        "uniqueness_sweep",
+                        STATUS_BLOCKED,
+                        f"uniqueness_authority unreadable: {type(e).__name__}: {e}",
+                        "uniqueness_authority",
+                    )
+                )
+            else:
+                if uauth.enabled and uauth.status != "ready":
+                    stages.append(
+                        StagePlan(
+                            "uniqueness_sweep",
+                            STATUS_BLOCKED,
+                            f"uniqueness_authority status={uauth.status} but enabled=true "
+                            "(fail-closed contradiction)",
+                            "uniqueness_authority",
+                        )
+                    )
+                elif not uauth.active:
+                    reason = (
+                        "enabled=false" if not uauth.enabled else f"status={uauth.status}"
+                    )
+                    stages.append(
+                        StagePlan(
+                            "uniqueness_sweep",
+                            STATUS_OFF,
+                            f"uniqueness_authority {reason} - zero extra solves",
+                            "uniqueness_authority",
+                        )
+                    )
+                else:
+                    stages.append(
+                        StagePlan(
+                            "uniqueness_sweep",
+                            STATUS_RUN,
+                            f"perturbed-restart basin sweep n={len(uauth.perturbations)} "
+                            "(extra solves after forward replay)",
+                            "uniqueness_authority",
+                        )
+                    )
 
     # --- certify always runs at the end ---
     stages.append(

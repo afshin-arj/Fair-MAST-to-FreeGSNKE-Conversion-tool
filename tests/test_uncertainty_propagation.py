@@ -196,6 +196,22 @@ def _write_replay_fixture(run: Path) -> None:
         ],
     )
     write_profile_trajectory(inputs, traj)
+    # Tier-2 #5 opt-out: the shipped uniqueness authority is active by default;
+    # pin it inactive here so A5 counter assertions stay exact (zero sweep solves).
+    (inputs / "uniqueness_authority.json").write_text(
+        json.dumps(
+            {
+                "authority_name": "forward_solution_uniqueness",
+                "authority_version": "1.0.0",
+                "status": "ready",
+                "enabled": False,
+                "rel_amplitude": 0.02,
+                "perturbations": [{"mode_m": 1, "mode_n": 1, "sign": 1}],
+                "tolerances": {"lcfs_mean_nn_m": 0.01, "q95": 0.05},
+            }
+        ),
+        encoding="utf-8",
+    )
     pd = pytest.importorskip("pandas")
     circuits = ["P2_inner", "P2_outer", "P3", "P4", "P5", "P6", "Solenoid"]
     rows = {"time": [0.2, 0.3, 0.4]}

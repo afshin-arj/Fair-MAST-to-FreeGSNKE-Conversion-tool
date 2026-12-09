@@ -357,6 +357,89 @@ def run_efit_forward_replay(
     except Exception as e:  # noqa: BLE001
         report["notes"].append(f"uncertainty_budget_warn:{type(e).__name__}:{e}")
 
+    # #5: authority-gated forward-solve uniqueness basin sweep (perturbed
+    # restarts). A malformed declared authority re-raises (law 3 fail-fast);
+    # an inactive authority soft-skips with an honest not_run report and
+    # zero extra solves.
+    from .uniqueness_sweep import (
+        load_uniqueness_authority,
+        normalize_root,
+        resolve_uniqueness_authority_path,
+        run_uniqueness_sweep,
+        snapshot_uniqueness_authority,
+    )
+
+    _us_path = resolve_uniqueness_authority_path(inputs, repo_root)
+    if _us_path is None:
+        report["uniqueness_sweep"] = {
+            "status": "not_run",
+            "unique": None,
+            "reason": "uniqueness_authority not found",
+        }
+    else:
+        _uauth = load_uniqueness_authority(_us_path)  # raises => blocks (law 3)
+        _snap = snapshot_uniqueness_authority(
+            _uauth, out / "uniqueness_authority_snapshot.json", _us_path
+        )
+        report["files"].append(str(_snap.as_posix()))
+
+        def _normalize(g: Any) -> Dict[str, Any]:
+            return normalize_root(
+                g,
+                extract_scalars=extract_physics_scalars,
+                extract_lcfs=lcfs_arrays_from_eq,
+            )
+
+        def _solve_root(spec: Dict[str, Any]) -> Dict[str, Any]:
+            try:
+                g2 = solve(
+                    machine_dir=machine_dir,
+                    circuit_order=list(circuits),
+                    currents_A=currents,
+                    Ip_A=float(Ip),
+                    profile_knobs={
+                        "paxis": float(knobs["paxis"]),
+                        "fvac": float(knobs["fvac"]),
+                        "alpha_m": float(knobs["alpha_m"]),
+                        "alpha_n": float(knobs["alpha_n"]),
+                    },
+                    grid=grid,
+                    solver_spec=solv,
+                    psi_perturbation=spec,
+                )
+            except Exception:
+                g2 = _solve_via_freegsnke_venv(
+                    run_dir=run_dir,
+                    machine_dir=machine_dir,
+                    t_s=float(t_s),
+                    currents=currents,
+                    Ip=float(Ip),
+                    knobs=knobs,
+                    grid=grid,
+                    solv=solv,
+                    freegsnke_python=freegsnke_python,
+                    repo_root=repo_root,
+                    psi_perturbation=spec,
+                )
+            return _normalize(g2)
+
+        try:
+            sweep = run_uniqueness_sweep(
+                authority=_uauth,
+                baseline=_normalize(gs),
+                solve_root=_solve_root,
+                ip_A=float(Ip),
+            )
+            report["uniqueness_sweep"] = sweep
+            if sweep.get("status") in ("ok", "inconclusive"):
+                _us_out = out / "uniqueness_sweep.json"
+                _us_out.write_text(
+                    json.dumps(sweep, indent=2, default=str) + "\n", encoding="utf-8"
+                )
+                report["files"].append(str(_us_out.as_posix()))
+        except Exception as e:  # noqa: BLE001
+            report["notes"].append(f"uniqueness_sweep_warn:{type(e).__name__}:{e}")
+
     rr, zz = boundary
     lcfs_path = out / "freegsnke_forward_replay_lcfs.csv"
     write_freegsnke_lcfs_csv(lcfs_path, rr, zz, time_s=float(t_s))
@@ -484,6 +567,7 @@ def _solve_via_freegsnke_venv(
     solv: Dict[str, Any],
     freegsnke_python: Optional[str],
     repo_root: Optional[Path],
+    psi_perturbation: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Subprocess FreeGSNKE solve when in-process import fails (Windows happy path)."""
     import os
@@ -507,6 +591,7 @@ def _solve_via_freegsnke_venv(
         "grid": grid,
         "solv": solv,
         "t_s": float(t_s),
+        "psi_perturbation": dict(psi_perturbation) if psi_perturbation else None,
     }
     with tempfile.TemporaryDirectory(prefix="efit_fwd_") as td:
         pay_path = Path(td) / "payload.json"
@@ -538,6 +623,10 @@ eq = equilibrium_update.Equilibrium(
     Zmin=float(g["Zmin"]), Zmax=float(g["Zmax"]),
     nx=int(g["nx"]), ny=int(g["ny"]),
 )
+pert = pay.get("psi_perturbation")
+if pert:
+    from mast_freegsnke.uniqueness_sweep import apply_psi_perturbation
+    apply_psi_perturbation(eq, pert, pay["Ip"])
 k = pay["knobs"]
 profiles = ConstrainPaxisIp(
     eq=eq, paxis=float(k["paxis"]), Ip=float(pay["Ip"]),

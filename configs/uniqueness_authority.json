@@ -1,0 +1,39 @@
+{
+  "authority_name": "forward_solution_uniqueness",
+  "authority_version": "1.0.0",
+  "status": "ready",
+  "enabled": true,
+  "rel_amplitude": 0.02,
+  "perturbations": [
+    { "mode_m": 1, "mode_n": 1, "sign": 1 },
+    { "mode_m": 2, "mode_n": 1, "sign": -1 }
+  ],
+  "tolerances": {
+    "lcfs_mean_nn_m": 0.01,
+    "q95": 0.05,
+    "q0": 0.05,
+    "beta_n": 0.05,
+    "li": 0.05,
+    "ip_A": 5000.0,
+    "elongation_eff": 0.02,
+    "minor_radius_m": 0.01
+  },
+  "basis": "TOLERANCES are root-discrimination solver-method parameters (not machine metrology, not measured accuracy): two converged roots are the same equilibrium when every declared KPI deviates from the baseline root by at most the declared amount. Units follow each KPI (m for lcfs_mean_nn_m/minor_radius_m; dimensionless for q95/q0/beta_n/li/elongation_eff; A for ip_A). rel_amplitude is the perturbed initial-guess size as a fraction of the poloidal-flux scale mu0*|Ip|/(2*pi); the declared patterns sin(m*pi*rbar)*cos(n*pi*zbar) probe distinct basin directions. All values are editable method choices - adjust deliberately, never silently.",
+  "fields": {
+    "status": "ready is required to run; anything else soft-skips with an honest not_run report",
+    "enabled": "explicit second gate (status=ready AND enabled=true)",
+    "rel_amplitude": "initial-guess perturbation amplitude as a fraction of mu0*|Ip|/(2*pi) [Wb/rad]",
+    "perturbations": "explicit list of basin probes: {mode_m, mode_n, sign}. Length = extra solve count. No RNG.",
+    "tolerances": "per-KPI root-discrimination bounds; a root beyond tolerance => forward_solution_nonunique certify warning"
+  },
+  "notes": [
+    "Forward-solve uniqueness basin sweep: the baseline forward replay is re-solved",
+    "from each declared perturbed initial guess; if the converged roots disagree",
+    "beyond the tolerances above, certify emits forward_solution_nonunique, and",
+    "if a perturbed start fails to converge, forward_solution_uniqueness_inconclusive.",
+    "Operationalizes multi-root testing (Nuclear Fusion 2025 multiple-solutions",
+    "paper cited by the programme-screen advisory). Costs len(perturbations)",
+    "extra solves inside the forward replay; set enabled=false for zero extra solves.",
+    "Snapshot: the loaded authority (with sha256) is written next to the sweep report at use."
+  ]
+}

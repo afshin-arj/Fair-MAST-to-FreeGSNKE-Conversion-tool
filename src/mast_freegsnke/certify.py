@@ -219,6 +219,26 @@ def certify_run_dir(
             if fl.get("severity") == "yellow":
                 report["warnings"].append(f"physics_flag:{fl.get('flag')}")
 
+    # #5: forward-solve uniqueness basin sweep (report-only warnings).
+    us_path = run_dir / "04_efit_compare" / "forward_replay" / "uniqueness_sweep.json"
+    if us_path.is_file():
+        try:
+            us = json.loads(us_path.read_text(encoding="utf-8"))
+        except Exception:
+            us = None
+        if isinstance(us, dict):
+            report["checks"]["forward_solution_uniqueness"] = {
+                "status": us.get("status"),
+                "unique": us.get("unique"),
+                "n_perturbations": us.get("n_perturbations"),
+                "reason": us.get("reason"),
+                "diverged_kpis": us.get("diverged_kpis"),
+            }
+            if us.get("unique") is False:
+                report["warnings"].append("forward_solution_nonunique")
+            elif us.get("status") == "inconclusive":
+                report["warnings"].append("forward_solution_uniqueness_inconclusive")
+
     # ADR-006: GSFit live peer awaiting or incomplete → YELLOW (not red unless require)
     gsfit_json = run_dir / "08_gsfit" / "GSFIT.json"
     if gsfit_json.is_file():

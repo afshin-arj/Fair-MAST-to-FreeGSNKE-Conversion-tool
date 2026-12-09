@@ -215,8 +215,15 @@ def solve_forward_gs_at_currents(
     solver_spec: Dict[str, Any],
     tokamak: Any = None,
     eq: Any = None,
+    psi_perturbation: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """One forward GS solve; returns eq + status (does not invent currents/Ip/profiles)."""
+    """One forward GS solve; returns eq + status (does not invent currents/Ip/profiles).
+
+    ``psi_perturbation`` (optional, declared method parameter: rel_amplitude /
+    mode_m / mode_n / sign) deterministically perturbs the initial plasma-psi
+    guess before the solve - the uniqueness-sweep basin probe. ``None`` keeps
+    the library default initial guess.
+    """
     try:
         from freegsnke import equilibrium_update  # type: ignore
         from freegsnke.jtor_update import ConstrainPaxisIp  # type: ignore
@@ -241,6 +248,11 @@ def solve_forward_gs_at_currents(
     else:
         eq.tokamak = tok
         eq.solved = False
+
+    if psi_perturbation:
+        from .uniqueness_sweep import apply_psi_perturbation
+
+        apply_psi_perturbation(eq, psi_perturbation, ip_A=float(Ip_A))
 
     profiles = ConstrainPaxisIp(
         eq=eq,

@@ -179,3 +179,80 @@ def test_cli_preview_prints_and_returns_zero(capsys: Any) -> None:
     assert rc == 0
     assert "Execution preview" in out
     assert "gsfit" in out
+
+
+# --- #5 forward-solve uniqueness basin sweep stage ---
+
+
+def test_preview_uniqueness_runs_from_shipped_authority() -> None:
+    # shipped default.json has compare_efit_archive=true and the shipped
+    # uniqueness authority is active -> the sweep is forecast as RUN
+    cfg = AppConfig.load(REPO / "configs" / "default.json")
+    plan = build_execution_preview(cfg, 30201, cwd=REPO)
+    st = _stage(plan, "uniqueness_sweep")
+    assert st["status"] == "RUN"
+    assert "basin sweep n=2" in st["reason"]
+
+
+def test_preview_uniqueness_off_when_compare_disabled(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, compare_efit_archive=False)
+    plan = build_execution_preview(cfg, 30201, cwd=REPO)
+    st = _stage(plan, "uniqueness_sweep")
+    assert st["status"] == "OFF"
+    assert "compare_efit_archive=false" in st["reason"]
+
+
+def test_preview_uniqueness_off_when_authority_disabled(tmp_path: Path) -> None:
+    u = tmp_path / "uniqueness.json"
+    u.write_text(
+        json.dumps(
+            {
+                "authority_name": "forward_solution_uniqueness",
+                "status": "ready",
+                "enabled": False,
+                "rel_amplitude": 0.02,
+                "perturbations": [{"mode_m": 1, "mode_n": 1, "sign": 1}],
+                "tolerances": {"q95": 0.05},
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = AppConfig.load(REPO / "configs" / "default.json")
+    plan = build_execution_preview(cfg, 30201, cwd=REPO, uniqueness_authority_path=u)
+    st = _stage(plan, "uniqueness_sweep")
+    assert st["status"] == "OFF"
+    assert "enabled=false" in st["reason"]
+    assert "zero extra solves" in st["reason"]
+
+
+def test_preview_uniqueness_blocks_on_malformed_authority(tmp_path: Path) -> None:
+    u = tmp_path / "uniqueness.json"
+    u.write_text("{not json", encoding="utf-8")
+    cfg = AppConfig.load(REPO / "configs" / "default.json")
+    plan = build_execution_preview(cfg, 30201, cwd=REPO, uniqueness_authority_path=u)
+    st = _stage(plan, "uniqueness_sweep")
+    assert st["status"] == "BLOCKED"
+    assert "fail fast" in st["reason"]
+
+
+def test_preview_uniqueness_blocks_on_enabled_without_ready(tmp_path: Path) -> None:
+    # fail-closed contradiction: enabled=true while status != ready
+    u = tmp_path / "uniqueness.json"
+    u.write_text(
+        json.dumps(
+            {
+                "authority_name": "forward_solution_uniqueness",
+                "status": "awaiting_authority",
+                "enabled": True,
+                "rel_amplitude": 0.02,
+                "perturbations": [{"mode_m": 1, "mode_n": 1, "sign": 1}],
+                "tolerances": {"q95": 0.05},
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = AppConfig.load(REPO / "configs" / "default.json")
+    plan = build_execution_preview(cfg, 30201, cwd=REPO, uniqueness_authority_path=u)
+    st = _stage(plan, "uniqueness_sweep")
+    assert st["status"] == "BLOCKED"
+    assert "enabled=true" in st["reason"]
