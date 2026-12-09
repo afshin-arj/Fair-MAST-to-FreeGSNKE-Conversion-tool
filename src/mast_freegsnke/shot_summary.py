@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 _KNOWN_LIMITATIONS = [
     "Structural machine is classic MAST built from FAIR-MAST Level-2 filaments (machine_authority/; see FREEGSNKE_MACHINE_PROVENANCE.json) — not FreeGSNKE MAST-U pickles.",
     "Limiter/wall = FAIR-MAST wall.zarr limiter_r/z (EFIT limiter geometry) — not surveyed CAD vessel; not a flux-loop computational proxy.",
-    "No FreeGSNKE passives: Level-2 pf_passive has parallelogram geometry but no resistivity (do not invent resistivity). Populate configs/passive_resistivity.json only with cited ρ.",
+    "No FreeGSNKE passives: Level-2 pf_passive has parallelogram geometry but no resistivity (do not invent resistivity). Populate configs/passive_resistivity.json only with cited ρ. The static forward replay may separately drive Level-2 pf_passive conductor currents (declared conductor_drive, ADR-005 static path — NaN marker, inputs/conductor_drive/ only); inverse/evolutive/planner keep empty machine passives until ρ is cited.",
     "FAIR-MAST Level-2 supplies measured voltages (p1/p2/p4/p5 in V) as primary evolutive drive; p2 is applied identically to P2_inner and P2_outer (declared same-V policy).",
     "P3 and P6: no usable measured PF voltage in public L1/L2 -> from_current_ohmic (I*R with FreeGSNKE coil_resist after load) — treat as declared uncertainty, not measured V.",
     "Active-coil resistivity is FreeGSNKE copper default 1.55e-8 (declared material constant; Level-2 does not publish coil resistivity).",
@@ -493,6 +493,7 @@ def write_shot_expert_overlay(
             "| Evolutive Ip residual | `03_reconstruction/evolutive/ip_residual.csv` |",
             "| Evolutive Raxis drift | `03_reconstruction/evolutive/raxis_drift.csv` |",
             "| Planner voltage model gap | `07_planner/voltage_model_gap.json` |",
+            "| Conductor drive (static) | `inputs/conductor_drive/` |",
             "| Inverse dump | `inverse_dump.pkl` (run root) |",
             "| Measured data | `02_measured_data/` |",
             "| Authorities | `06_authorities/` |",

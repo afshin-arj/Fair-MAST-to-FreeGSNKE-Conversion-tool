@@ -1323,6 +1323,65 @@ class ShotPipeline:
             else:
                 _stage("profile_trajectory", True, note="build_profile_trajectory=false")
 
+            # ADR-005 static path: Level-2 pf_passive conductor currents for the
+            # static forward drive (no ρ cited — see conductor_drive module docs).
+            if self.cfg.build_conductor_drive:
+                from .conductor_drive import ConductorDriveError, run_conductor_drive_stage
+
+                cd_path = _resolve_config_path(
+                    self.cfg.conductor_drive_authority_path, repo_root
+                )
+                if cd_path is None or not cd_path.exists():
+                    blocking_errors.append(
+                        "conductor_drive_authority_required: set "
+                        "conductor_drive_authority_path when build_conductor_drive=true "
+                        "(ADR-005 static path fail-closed)"
+                    )
+                    _stage("conductor_drive", False, note="missing_path")
+                elif shot_cache is None:
+                    msg = "conductor_drive skipped: no shot cache for pf_passive.zarr"
+                    try:
+                        from .conductor_drive import load_conductor_drive_policy
+
+                        _cd_req = bool(load_conductor_drive_policy(cd_path).require)
+                    except Exception:
+                        _cd_req = True
+                    if _cd_req:
+                        blocking_errors.append(msg)
+                        _stage("conductor_drive", False, note="no_cache")
+                    else:
+                        _stage("conductor_drive", True, note="no_cache_soft_skip")
+                else:
+                    try:
+                        cd_rep = run_conductor_drive_stage(
+                            inputs_dir=inputs_dir,
+                            cache_dir=shot_cache,
+                            policy_path=cd_path,
+                            shot=int(shot),
+                        )
+                        _stage(
+                            "conductor_drive",
+                            True,
+                            status=cd_rep.get("status"),
+                            n_elements=cd_rep.get("n_elements"),
+                            path=cd_rep.get("path"),
+                            currents_csv=cd_rep.get("currents_csv"),
+                            coils_sha256=cd_rep.get("coils_sha256"),
+                            note=cd_rep.get("note"),
+                        )
+                    except ConductorDriveError as e:
+                        blocking_errors.append(
+                            f"conductor_drive_failed: {type(e).__name__}: {e}"
+                        )
+                        _stage("conductor_drive", False, error=str(e))
+                    except Exception as e:
+                        blocking_errors.append(
+                            f"conductor_drive_failed: {type(e).__name__}: {e}"
+                        )
+                        _stage("conductor_drive", False, error=str(e))
+            else:
+                _stage("conductor_drive", True, note="build_conductor_drive=false")
+
             # QC diagnostics (best-effort, but failures are blocking if window exists)
             window_diag: Optional[WindowDiagnostics] = None
             if final_tw is not None:

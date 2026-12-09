@@ -1,0 +1,10 @@
+{
+  "authority_name": "conductor_drive",
+  "authority_version": "1.0.0",
+  "enabled": false,
+  "require": false,
+  "source": "fairmast_level2_pf_passive",
+  "stems": [],
+  "interpolate": "linear",
+  "notes": "ADR-005 static path (Pentland et al. arXiv:2407.12432 conductor drive). FAIR-MAST Level-2 pf_passive publishes parallelogram geometry AND per-segment *_current time series (EFIT-fitted conductor currents); the static forward replay can drive them as vacuum field sources alongside active PF. No resistivity is cited or invented: the FreeGSNKE pickle schema key carries a NaN fail-loud marker and static_only=true, and the artifact lives under inputs/conductor_drive/ where dynamic stages (inverse/evolutive/planner) never load it. Stems without a *_current channel (e.g. coil_cases - already driven as active coils) are skipped and recorded, never zero-filled. Segments with parallel shapeAngles (70/78 on shot 30201) get the documented perpendicular fallback, counted and recorded. Currents outside the published time range fail fast (no extrapolation). MEASURED A/B (shot 30201, v11.41.0): driving these currents next to PLANT-MEASURED active PF WORSENED typical agreement (eta 0.049->0.087, zeta_median 3.1->7.2 cm, boundary shifted outboard Rcen +7 cm) because the archive conductor currents were fitted by EFIT++ jointly with EFIT's own (asymmetric) ACTIVE currents, which Level-2 does not publish - a hybrid measured-active + archive-conductor drive is an inconsistent reference frame. Therefore enabled=false by default: the machinery ships ready for a consistent-drive experiment (e.g. if EFIT-fitted active currents ever become available), never silently active. require=true makes missing pf_passive.zarr blocking; require=false soft-skips. Dynamic eddy evolution still requires a cited rho in configs/passive_resistivity.json (ADR-005)."
+}

@@ -780,6 +780,7 @@ def run_efit_compare(
     report.scorecard_source = "reconstruction"
     fwd_phys: Optional[Dict[str, Any]] = None
     fwd_closure: Optional[Dict[str, Any]] = None
+    fwd_drive_mode: Optional[str] = None
     want_fwd = bool(getattr(auth, "enable_forward_replay", True)) and auth.compare_mode in (
         "forward_replay",
         "both",
@@ -822,6 +823,8 @@ def run_efit_compare(
                 fwd_phys = fwd["physics_scalars"]
             if isinstance(fwd.get("ip_closure"), dict):
                 fwd_closure = fwd["ip_closure"]
+            if fwd.get("drive_mode"):
+                fwd_drive_mode = str(fwd["drive_mode"])
             for frel in fwd.get("files") or []:
                 try:
                     report.files_written.append(_rel(run_dir, Path(frel)))
@@ -880,6 +883,7 @@ def run_efit_compare(
         time_align_note=report.time_align_note,
         freegsnke_physics=fwd_phys,
         ip_closure=fwd_closure,
+        drive_mode=fwd_drive_mode,
     )
     report.shape_scorecard = scorecard
     score_path = out / "shape_scorecard.json"
@@ -1046,6 +1050,7 @@ def run_efit_compare(
         f"- **time align:** `{report.time_align_note}`",
         f"- **FreeGSNKE boundary available:** `{report.freegsnke_boundary_available}`",
         f"- **forward_replay ok:** `{(report.forward_replay or {}).get('ok')}`",
+        f"- **Forward drive:** `{(report.forward_replay or {}).get('drive_mode') or '—'}`",
         "",
         "## Mode honesty",
         "",
@@ -1098,7 +1103,9 @@ def run_efit_compare(
         "TokaMark uses the same derived equilibrium signals as ML targets.",
         "When `scorecard_source=forward_replay`, FreeGSNKE is driven at the compare time by measured PF",
         "currents (`pf_active` via coil_map) + ADR-004 `profile_trajectory` (EFIT++ archive fit) —",
-        "the Pentland-style matched-drive setup. Remaining residual is then solver/grid/basis/geometry.",
+        "the Pentland-style matched-drive setup. When `drive_mode=measured_pf_plus_static_conductors`,",
+        "the static Level-2 `pf_passive` conductor currents are also driven (ADR-005 static path,",
+        "no ρ — NaN marker; dynamic stages unaffected). Remaining residual is then solver/grid/basis/geometry.",
         "If forward_replay soft-skips, the scorecard falls back to reconstruction_vs_archive (loud note).",
         "The side-by-side GIF mirrors FreeGSNKE's public MAST-U demo layout for **classic MAST**",
         "using FAIR-MAST archive reconstructions (not a live EFIT++ run).",

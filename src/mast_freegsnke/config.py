@@ -111,6 +111,10 @@ class AppConfig:
     # ADR-004 Path B1: EFIT++ shape targets for future isoflux/Picard.
     shape_targets_authority_path: Optional[str] = None
     build_shape_targets: bool = False
+    # ADR-005 static path: Level-2 pf_passive conductor currents (static forward
+    # drive only; never machine passives — no ρ is cited or invented).
+    conductor_drive_authority_path: Optional[str] = None
+    build_conductor_drive: bool = False
     # ADR-006: optional GSFit live reconstruction peer (gated until calib + Green’s).
     execute_gsfit: bool = False
     gsfit_authority_path: Optional[str] = None
@@ -228,6 +232,20 @@ class AppConfig:
             optional_groups = list(optional_groups) + ["equilibrium"]
         if build_shape_targets and "equilibrium" not in optional_groups:
             optional_groups = list(optional_groups) + ["equilibrium"]
+        conductor_drive_authority_path = (
+            str(obj["conductor_drive_authority_path"])
+            if obj.get("conductor_drive_authority_path")
+            else None
+        )
+        build_conductor_drive = bool(obj.get("build_conductor_drive", False))
+        if build_conductor_drive and not conductor_drive_authority_path:
+            raise ValueError(
+                "build_conductor_drive=true requires conductor_drive_authority_path "
+                "(ADR-005 static path fail-closed)"
+            )
+        # Ensure pf_passive (geometry + conductor currents) is downloaded
+        if build_conductor_drive and "pf_passive" not in optional_groups:
+            optional_groups = list(optional_groups) + ["pf_passive"]
         passive_resistivity_path = (
             str(obj["passive_resistivity_path"]) if obj.get("passive_resistivity_path") else None
         )
@@ -405,6 +423,8 @@ class AppConfig:
             build_profile_trajectory=build_profile_trajectory,
             shape_targets_authority_path=shape_targets_authority_path,
             build_shape_targets=build_shape_targets,
+            conductor_drive_authority_path=conductor_drive_authority_path,
+            build_conductor_drive=build_conductor_drive,
             execute_gsfit=execute_gsfit,
             gsfit_authority_path=gsfit_authority_path,
             freegsnke_script_timeout_s=freegsnke_script_timeout_s,

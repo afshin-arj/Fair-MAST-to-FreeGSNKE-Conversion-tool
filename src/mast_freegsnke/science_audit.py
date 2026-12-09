@@ -894,6 +894,53 @@ def profile_trajectory_audit(run_dir: Path) -> Dict[str, Any]:
     return out
 
 
+def conductor_drive_audit(run_dir: Path) -> Dict[str, Any]:
+    """Static conductor drive status (ADR-005 static path) + replay application."""
+    run_dir = Path(run_dir)
+    out: Dict[str, Any] = {
+        "available": False,
+        "enabled": None,
+        "built": False,
+        "n_elements": None,
+        "applied_in_forward_replay": None,
+        "drive_mode": None,
+        "path": None,
+        "note": (
+            "Static Level-2 pf_passive conductor drive (ADR-005 static path): "
+            "parallelogram geometry + EFIT-fitted *_current channels, NaN "
+            "resistivity marker, inputs/conductor_drive/ only — inverse/evolutive/"
+            "planner keep machine_authority passives (empty until cited ρ)."
+        ),
+    }
+    auth = _safe_json(
+        run_dir / "inputs" / "conductor_drive" / "conductor_drive_authority.json"
+    )
+    if auth is not None:
+        out["available"] = True
+        out["enabled"] = bool(auth.get("enabled"))
+        out["authority_version"] = auth.get("authority_version")
+    coils = run_dir / "inputs" / "conductor_drive" / "conductor_coils.pickle"
+    if coils.is_file():
+        out["built"] = True
+        out["path"] = "inputs/conductor_drive/conductor_coils.pickle"
+        try:
+            import pickle as _pkl
+
+            entries = _pkl.loads(coils.read_bytes())
+            out["n_elements"] = len(entries) if isinstance(entries, list) else None
+        except Exception as e:  # noqa: BLE001
+            out["pickle_error"] = f"{type(e).__name__}: {e}"
+    fwd = _safe_json(run_dir / "04_efit_compare" / "forward_replay" / "FORWARD_REPLAY.json")
+    if isinstance(fwd, dict):
+        cd = fwd.get("conductor_drive") if isinstance(fwd.get("conductor_drive"), dict) else {}
+        out["applied_in_forward_replay"] = bool(cd.get("enabled"))
+        out["drive_mode"] = fwd.get("drive_mode")
+        out["replay_status"] = fwd.get("status")
+        if cd.get("n_elements") is not None:
+            out["n_elements"] = cd.get("n_elements")
+    return out
+
+
 def presentation_advisories(run_dir: Path) -> Dict[str, Any]:
     """Loud but non-blocking advisories when GIFs ≠ Inverse/EFIT DN is expected.
 
@@ -1117,6 +1164,7 @@ def build_science_audit(run_dir: Path) -> Dict[str, Any]:
         "inverse_shape_gate": inverse_shape_gate_summary(run_dir),
         "forward_gate": forward_gate_summary(run_dir),
         "profile_trajectory": profile_trajectory_audit(run_dir),
+        "conductor_drive": conductor_drive_audit(run_dir),
         "presentation_advisories": presentation_advisories(run_dir),
         "evolutive_ip": score_evolutive_ip(run_dir),
         "evolutive_raxis_drift": score_evolutive_raxis_drift(run_dir),

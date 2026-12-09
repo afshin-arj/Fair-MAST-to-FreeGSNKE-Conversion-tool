@@ -1,3 +1,96 @@
+## 11.41.0 - Static conductor drive (ADR-005 B5-static): Level-2 pf_passive currents in the forward replay
+
+### The upgrade
+Pentland et al. (arXiv:2407.12432) drive their forward benchmark with the
+**conductor currents** alongside the active coils and call the structures "essential"
+— while our replay was active-only. The ADR-005 ρ gate is about *dynamic* eddy
+evolution; a static field source needs no resistivity, and FAIR-MAST Level-2
+`pf_passive` publishes exactly those currents: 15 structures / 126 segments of
+EFIT-fitted `*_current` time series next to the parallelogram geometry (shot 30201).
+
+- **New** `conductor_drive` authority (`configs/conductor_drive_authority.json`,
+  ships **`enabled: false`** per the measured A/B below; `build_conductor_drive: true`
+  in the default config so each run snapshots the declared-off state; `pf_passive`
+  auto-added to `optional_groups`) + stage writing `inputs/conductor_drive/`:
+  `conductor_coils.pickle` (78 polygon elements; `coil_cases` skipped — it has no
+  current channel because its currents ARE the active-coil case currents, recorded,
+  never zero-filled) + `conductor_currents.csv` (full published series).
+- **No ρ, ever**: the FreeGSNKE schema's required `resistivity` key carries **NaN**
+  plus `static_only: true` — a fail-loud marker, never a plausible invented ρ. The
+  authority loader rejects any authority declaring a resistivity key; resolve-time
+  integrity checks reject a pickle without the NaN/`static_only` markers or a CSV
+  whose columns do not match the pickle element order.
+- **Quarantine by path**: the artifact lives only under `inputs/conductor_drive/`;
+  inverse/evolutive/planner keep loading `machine_authority/passive_coils.pickle`
+  (empty until ADR-005 ρ). The evolutive template never mentions it.
+- **Wiring**: `solve_forward_gs_at_currents(conductor_drive=...)` builds the tokamak
+  with the conductor pickle and fails loudly if a named current does not apply; the
+  forward replay resolves the drive once and threads the payload through the
+  in-process solve, the uniqueness-sweep roots, the A5 budget, and the venv
+  subprocess (build + apply + missing-name check); `forward_run.py.tpl` applies the
+  currents at t0 and per window sample (worker payload) and records the drive in
+  `forward_times.json`. Currents outside the published time range or non-finite at
+  the query time are blocking errors — never extrapolated.
+- **Honest labeling**: `FORWARD_REPLAY.json` gains `drive_mode`
+  (`measured_pf_plus_static_conductors` / `measured_pf_active_only`) and a
+  `conductor_drive` block; the shape scorecard carries `drive_mode` + a
+  compare-mode note; COMPARE.md shows the drive; `science_audit.conductor_drive`
+  surfaces built/applied status; SUMMARY gains the key-path row and an updated
+  passives limitation line.
+
+### Geometry honesty fix (shared converter)
+- FAIR-MAST publishes `shapeAngle1 == shapeAngle2 == 0` for **70/78** segments —
+  parallel edges ⇒ zero-area parallelograms, which made FreeGSNKE's Monte-Carlo
+  `find_area` escalate to 1e9 samples (OOM) the first time a passive pickle was
+  ever built from this data. `parallelogram_vertices` now guards parallel edge
+  directions (`parallel_edge_angles`, 1° tolerance) with the documented fallback:
+  height perpendicular to width — exactly this converter's declared 0°/90° default,
+  so the shipped 0/0 values reproduce the default rectangle. Every substitution is
+  **counted and recorded** in the conductor stage report and the ADR-005 ρ-path
+  note; the 8/78 segments with genuinely distinct published angles are untouched.
+  This also unblocks the future ρ-cited machine rebuild, which shares the converter.
+- Verified: FreeGSNKE `build_machine.tokamak` builds the 78-element machine in
+  4.6 s (`n_passive=78`, R/M matrices built).
+
+### A/B validation (shot 30201, copy of inputs; originals untouched)
+Identical declared numerics both sides (Lao85_np1 trajectory, declared iteration
+budget, uniqueness parked); drive toggled only via the authority `enabled` flag.
+
+| metric (paper def.) | OFF (active only) | ON (+conductors) | verdict |
+|---|---|---|---|
+| ζ_max [m] | 0.1602 | 0.1477 | ON slightly (top improved) |
+| ζ_p95 [m] | 0.1073 | 0.1393 | OFF |
+| ζ_median [m] | 0.0311 | **0.0723** | OFF (2.3× better) |
+| η | 0.0495 | **0.0867** | OFF (1.7× better) |
+| mean NN [m] | 0.0375 | **0.0657** | OFF (1.7× better) |
+| max NN [m] | 0.1589 | 0.1503 | tie |
+| GS rel_change | 4.74e-3 | 6.85e-3 | OFF (both stalled vs declared 1e-6) |
+
+**Measured conclusion: the hybrid drive is worse and ships disabled.** The as-published
+conductors (33.6 kA total at t=0.29, dominated by `vertw` 1.5–2.6 kA at R=2.01 m) push
+the boundary **outboard** (Rcen +7.0 cm, Rmax +11.7 cm vs the OFF run; only the top
+improves, Zmax error −15.2 → −7.9 cm), degrading every typical metric. The consistent
+explanation is a **reference-frame mismatch**: Level-2 conductor currents were fitted
+*by* EFIT++ jointly with EFIT's own (asymmetric) active-coil currents, which Level-2
+does **not** publish — pairing them with plant-measured active PF is not the paper's
+configuration (their setup is EFIT-fitted active + EFIT-fitted conductors together).
+Therefore `conductor_drive_authority.json` ships **`enabled: false`**: the machinery
+(build, resolve, wiring, tamper guards, reporting) ships ready and tested for a future
+consistent-drive experiment, but the shipped pipeline stays measured-active-only —
+exactly the state the evidence supports. Never silently on, never silently absent.
+
+### Validate
+- New `tests/test_conductor_drive.py` (18): authority validates + rejects
+  resistivity keys, config gating, stage build (NaN markers, `static_only`,
+  skip-without-current, right-angle substitution count, CSV header), row-mismatch
+  fail-fast, resolve round-trip + interpolation + no-extrapolation, tamper guards
+  (plausible ρ, missing marker, CSV order), replay wiring (drive applied /
+  active-only / declared-but-broken blocks before any solve), signature + template
+  wiring, evolutive isolation, science-audit surfacing, `parallel_edge_angles`
+  guard semantics. Conductor tests 18/18 green.
+- ADR-005 gains the B5-static decision (items 7–10) + roadmap row 1b; USER_MANUAL
+  §7 authority row + §11 B5-static section. Version **11.41.0**.
+
 ## 11.40.0 - Lao85_np1 profile basis (EFIT++'s own np=nF=1), ζ/η scorecard metrics, honest EFIT-mode label
 
 ### Physics fix: the profile basis (root cause of the partial EFIT++ shape agreement)

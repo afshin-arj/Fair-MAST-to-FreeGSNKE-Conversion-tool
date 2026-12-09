@@ -1,6 +1,6 @@
 # ADR-005: Classic-MAST passive resistivity citation (Path B5)
 
-- **Status:** proposed (wiring ready; ρ / segment \(R\) still awaiting citation)
+- **Status:** proposed for **dynamic** use (wiring ready; ρ / segment \(R\) still awaiting citation); **B5-static shipped** (static conductor drive, no ρ needed)
 - **Date:** 2026-07-26
 - **Updated:** 2026-08-04 (literature hunt notes)
 - **Deciders:** project maintainers
@@ -43,6 +43,41 @@ intentional.
    - Documented conversion from cited segment **effective resistance** \(R_\mathrm{eff}\)
      + FAIR-MAST parallelogram geometry \(\rightarrow\) \(\rho\) (formula + inputs
      recorded in the authority notes — never silent).
+
+### Decision update — B5-static (shipped, v11.41.0): static conductor drive, no ρ
+
+**The dynamic ρ gate above concerns time-dependent eddy evolution. A STATIC
+field source needs no resistivity** — and Level-2 publishes the currents
+themselves: `pf_passive` carries per-segment `*_current` time series
+(EFIT-fitted conductor currents; 15 structures / 126 segments on shot 30201;
+`coil_cases` has no current channel — its currents ARE the active-coil case
+currents, so it is skipped, never zero-filled). Pentland et al.
+(arXiv:2407.12432) drive their forward benchmark with the conductor currents
+and call the structures "essential".
+
+7. **Ship a static-only conductor drive** (`configs/conductor_drive_authority.json`
+   → `inputs/conductor_drive/`): parallelogram geometry → FreeGSNKE passive
+   polygons; segment currents interpolated from the published time series at the
+   query time (out-of-range or non-finite ⇒ blocking error, never extrapolated);
+   the forward replay applies them as vacuum field sources alongside active PF and
+   records `drive_mode` in the scorecard. **Ships `enabled: false`**: the v11.41.0
+   A/B on shot 30201 measured that driving the archive conductors next to
+   *plant-measured* active currents degrades typical agreement (η 0.049→0.087,
+   ζ_median 3.1→7.2 cm, boundary pushed outboard) — the archive currents were
+   fitted by EFIT++ jointly with EFIT's own (asymmetric, unpublished) active
+   currents, so the hybrid drive is an inconsistent reference frame. The machinery
+   ships ready for a future consistent-drive experiment; it is never silently on.
+8. **The pickle schema's required `resistivity` key carries `NaN`** plus
+   `static_only: true` — a fail-loud marker, never a plausible invented ρ. The
+   static solve path never reads `coil_resist`; any dynamic consumer would go
+   non-finite immediately instead of pretending a physics.
+9. **Quarantine by path**: the artifact lives only under `inputs/conductor_drive/`;
+   inverse / evolutive / planner keep loading `machine_authority/
+   passive_coils.pickle` (empty until citation). Resolve-time integrity checks
+   reject any pickle entry lacking the NaN marker or `static_only` flag, or a
+   currents CSV whose columns do not match the pickle element order.
+10. B5-static changes **nothing** about ρ, eddy evolution, or evolutive honesty:
+    the dynamic phases below stay exactly as blocked as before.
 
 ## Citation hunt (literature status 2026-08)
 
@@ -95,8 +130,9 @@ drive only some structures).
 | Phase | Status | Gate |
 |-------|--------|------|
 | 1 Honesty / scorecards | software | Forward `not_inverse_dn_peer`; Evolutive primary KPIs |
+| 1b B5-**static** conductor drive | **shipped, enabled=false (v11.41.0)** | Machinery + tests ready; measured A/B: hybrid drive worsens agreement (inconsistent reference frame) — needs EFIT-fitted active currents to be valid |
 | 2 Cite classic-MAST ρ | **blocked** | Real DOI / UDA / UKAEA memo → populate `components` |
-| 3 Passives A/B | blocked on 2 | Same shot with vs without passives |
+| 3 Passives A/B (dynamic) | blocked on 2 | Same shot with vs without passives in the evolutive |
 | 4 Unclamped Ip campaign | opt-in authority | `clamp_ip_to_measured=false` — not happy-path default |
 
 Until Phase 2 lands, `science_grade_roadmap.blocked_until` in

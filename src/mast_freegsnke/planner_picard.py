@@ -221,6 +221,7 @@ def solve_forward_gs_at_currents(
     tokamak: Any = None,
     eq: Any = None,
     psi_perturbation: Optional[Dict[str, Any]] = None,
+    conductor_drive: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """One forward GS solve; returns eq + status (does not invent currents/Ip/profiles).
 
@@ -228,6 +229,13 @@ def solve_forward_gs_at_currents(
     mode_m / mode_n / sign) deterministically perturbs the initial plasma-psi
     guess before the solve - the uniqueness-sweep basin probe. ``None`` keeps
     the library default initial guess.
+
+    ``conductor_drive`` (optional, from ``ConductorDrive.solve_payload``): static
+    Level-2 conductor currents driven as extra vacuum field sources — the tokamak
+    is built with that passive pickle and each named current must actually apply
+    (a passed-in tokamak without those circuits fails loudly, never silently
+    no-ops). Planner callers leave it ``None`` (machine passives stay empty,
+    ADR-005).
     """
     try:
         from freegsnke import equilibrium_update  # type: ignore
@@ -239,9 +247,36 @@ def solve_forward_gs_at_currents(
         ) from e
 
     from .profile_basis import make_profiles
+    from .tokamak_currents import set_tokamak_currents
 
-    tok = tokamak if tokamak is not None else _tokamak_from_machine(Path(machine_dir))
+    cd_path: Optional[Path] = None
+    cd_currents: Dict[str, float] = {}
+    if conductor_drive:
+        cd_path = Path(str(conductor_drive.get("passive_coils_path") or ""))
+        if not cd_path.is_file():
+            raise PlannerError(
+                f"conductor_drive.passive_coils_path not found: {cd_path} "
+                "(declared-but-missing fails fast)"
+            )
+        cd_currents = {
+            str(k): float(v) for k, v in (conductor_drive.get("currents") or {}).items()
+        }
+        if not cd_currents:
+            raise PlannerError("conductor_drive.currents is empty — refusing a no-op drive")
+    tok = (
+        tokamak
+        if tokamak is not None
+        else _tokamak_from_machine(Path(machine_dir), passive_coils_path=cd_path)
+    )
     set_circuit_currents(tok, {str(k): float(v) for k, v in currents_A.items()})
+    if conductor_drive:
+        applied = set_tokamak_currents(tok, cd_currents)
+        missing = sorted(set(cd_currents) - set(applied))
+        if missing:
+            raise PlannerError(
+                "conductor currents did not apply to tokamak (tokamak built without "
+                f"the conductor pickle?): {missing[:6]}"
+            )
     if eq is None:
         eq = equilibrium_update.Equilibrium(
             tokamak=tok,

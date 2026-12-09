@@ -312,6 +312,22 @@ def build_limiter_from_magnetics_zarr(mag_zarr: Path) -> Tuple[List[Dict[str, fl
     return limiter_from_flux_loop_rz(_array(store, "flux_loop_r"), _array(store, "flux_loop_z"))
 
 
+def parallel_edge_angles(a1_deg: float, a2_deg: float, *, tol_deg: float = 1.0) -> bool:
+    """True when two IMAS edge directions are (near-)parallel → degenerate polygon.
+
+    FAIR-MAST Level-2 publishes ``shapeAngle1 == shapeAngle2 == 0`` for most
+    classic-MAST passive segments; a parallelogram with parallel edges has zero
+    area, which makes FreeGSNKE's Monte-Carlo ``find_area`` loop escalate to
+    1e9 samples (OOM). Near-parallel pairs (< tol_deg) are treated the same way.
+    """
+    a1 = float(a1_deg)
+    a2 = float(a2_deg)
+    if not (np.isfinite(a1) and np.isfinite(a2)):
+        return True
+    d = (a2 - a1) % 180.0
+    return min(d, 180.0 - d) < float(tol_deg)
+
+
 def parallelogram_vertices(
     r: float,
     z: float,
@@ -320,11 +336,21 @@ def parallelogram_vertices(
     shape_angle1_deg: float = 0.0,
     shape_angle2_deg: float = 90.0,
 ) -> Tuple[List[float], List[float]]:
-    """IMAS/FAIR-MAST parallelogram centre → four FreeGSNKE polygon vertices."""
+    """IMAS/FAIR-MAST parallelogram centre → four FreeGSNKE polygon vertices.
+
+    When the two published edge directions are (near-)parallel the polygon would
+    be degenerate (zero area — see ``parallel_edge_angles``); the documented
+    fallback keeps direction 1 and takes direction 2 perpendicular to it, which
+    for the shipped ``0/0`` archive values reproduces this converter's declared
+    default rectangle (0°/90°). Callers record the substitution — never silent.
+    """
     w = abs(float(width))
     h = abs(float(height))
     a1 = np.deg2rad(float(shape_angle1_deg))
-    a2 = np.deg2rad(float(shape_angle2_deg))
+    a2_deg = float(shape_angle2_deg)
+    if parallel_edge_angles(shape_angle1_deg, a2_deg):
+        a2_deg = float(shape_angle1_deg) + 90.0
+    a2 = np.deg2rad(a2_deg)
     dx1 = 0.5 * w * np.cos(a1)
     dz1 = 0.5 * w * np.sin(a1)
     dx2 = 0.5 * h * np.cos(a2)
@@ -419,6 +445,7 @@ def build_passive_coils_from_pf_passive(
     stems = _passive_component_stems(store)
     note["geometry_components"] = list(stems)
     passives: List[Dict[str, Any]] = []
+    n_right_angle_sub = 0
     for stem in stems:
         resolved = _resolve_passive_rho(stem, components)
         if resolved is None:
@@ -460,13 +487,17 @@ def build_passive_coils_from_pf_passive(
                 and np.isfinite(h[i])
             ):
                 continue
+            a1_i = float(a1[i]) if np.isfinite(a1[i]) else 0.0
+            a2_i = float(a2[i]) if np.isfinite(a2[i]) else 90.0
+            if parallel_edge_angles(a1_i, a2_i):
+                n_right_angle_sub += 1
             R4, Z4 = parallelogram_vertices(
                 float(r[i]),
                 float(z[i]),
                 float(w[i]),
                 float(h[i]),
-                float(a1[i]) if np.isfinite(a1[i]) else 0.0,
-                float(a2[i]) if np.isfinite(a2[i]) else 90.0,
+                a1_i,
+                a2_i,
             )
             name = f"{stem}_{i + 1}"
             passives.append(
@@ -484,6 +515,13 @@ def build_passive_coils_from_pf_passive(
         raise ClassicMastMachineError(
             "passive_resistivity cites components but none matched pf_passive stems "
             f"{stems}; cite exact stem names (e.g. vertw, mid) or default/*"
+        )
+    note["n_right_angle_substitutions"] = n_right_angle_sub
+    if n_right_angle_sub:
+        note["right_angle_substitution_note"] = (
+            f"{n_right_angle_sub} segment(s) publish parallel shapeAngles (degenerate "
+            "zero-area polygons); parallelogram_vertices applied the documented "
+            "perpendicular fallback (this converter's 0°/90° default)"
         )
     return passives, note
 

@@ -2,11 +2,15 @@
 
 Pentland-style compare (arXiv:2407.12432 spirit): drive FreeGSNKE forward at the
 EFIT compare time with plant coil currents (FAIR-MAST ``pf_active`` via coil_map)
-and ConstrainPaxisIp knobs from ``profile_trajectory`` (EFIT++ archive fit), then
-score that LCFS/shape against the archived EFIT++ solve.
+and basis-declared knobs from ``profile_trajectory`` (EFIT++ archive fit), plus
+the declared static conductor drive (``inputs/conductor_drive`` — ADR-005 static
+path, Level-2 ``pf_passive`` currents) when enabled, then score that LCFS/shape
+against the archived EFIT++ solve. The report records ``drive_mode`` so the
+scorecard always says which drive produced the boundary.
 
 Never invents currents, Ip, or profile coefficients. Soft-skips when authorities
-or FreeGSNKE are unavailable unless the compare authority requires otherwise.
+or FreeGSNKE are unavailable unless the compare authority requires otherwise;
+a declared-but-broken conductor drive blocks (law 3).
 """
 
 from __future__ import annotations
@@ -173,6 +177,32 @@ def run_efit_forward_replay(
             if (cand / "execution_authority" / "execution_authority_bundle.json").is_file():
                 inputs = cand
                 break
+
+    # ADR-005 static path: declared conductor drive (Level-2 pf_passive currents).
+    # Declared-but-broken artifacts block the replay (law 3); absent/disabled is
+    # an honest active-only drive.
+    from .conductor_drive import ConductorDriveError, resolve_conductor_drive
+
+    try:
+        drive, drive_status = resolve_conductor_drive(inputs)
+    except ConductorDriveError as e:
+        report["errors"].append(f"conductor_drive:{type(e).__name__}:{e}")
+        report["status"] = "failed"
+        (out / "FORWARD_REPLAY.json").write_text(
+            json.dumps(report, indent=2) + "\n", encoding="utf-8"
+        )
+        report["files"].append(str((out / "FORWARD_REPLAY.json").as_posix()))
+        return report
+    cd_payload = drive.solve_payload(float(t_s)) if drive is not None else None
+    report["conductor_drive"] = (
+        drive.summary() if drive is not None else {"enabled": False, "status": drive_status}
+    )
+    report["drive_mode"] = (
+        "measured_pf_plus_static_conductors"
+        if drive is not None
+        else "measured_pf_active_only"
+    )
+
     try:
         grid, solv = load_grid_and_solver(inputs)
     except Exception as e:
@@ -193,6 +223,7 @@ def run_efit_forward_replay(
             profile_knobs=profile_knobs_for_solve(knobs),
             grid=grid,
             solver_spec=solv,
+            conductor_drive=cd_payload,
         )
     except Exception as e:
         report["notes"].append(f"in_process_gs_failed:{type(e).__name__}:{e}")
@@ -208,6 +239,7 @@ def run_efit_forward_replay(
                 solv=solv,
                 freegsnke_python=freegsnke_python,
                 repo_root=repo_root,
+                conductor_drive=cd_payload,
             )
         except Exception as e2:
             report["errors"].append(f"gs_solve_failed:{type(e2).__name__}:{e2}")
@@ -319,6 +351,7 @@ def run_efit_forward_replay(
                     },
                     grid=grid,
                     solver_spec=solv,
+                    conductor_drive=cd_payload,
                 )
                 p2 = g2.get("physics_scalars") if isinstance(g2, dict) else None
                 if not isinstance(p2, dict) and isinstance(g2, dict) and g2.get("eq") is not None:
@@ -401,6 +434,7 @@ def run_efit_forward_replay(
                     grid=grid,
                     solver_spec=solv,
                     psi_perturbation=spec,
+                    conductor_drive=cd_payload,
                 )
             except Exception:
                 g2 = _solve_via_freegsnke_venv(
@@ -415,6 +449,7 @@ def run_efit_forward_replay(
                     freegsnke_python=freegsnke_python,
                     repo_root=repo_root,
                     psi_perturbation=spec,
+                    conductor_drive=cd_payload,
                 )
             return _normalize(g2)
 
@@ -516,6 +551,12 @@ def run_efit_forward_replay(
         "Pentland-style drive: measured PF currents + ADR-004 profile_trajectory "
         "→ FreeGSNKE forward GS (constrain=None); scored vs FAIR-MAST EFIT++ archive"
     )
+    if drive is not None:
+        report["notes"].append(
+            "conductor_drive: static Level-2 pf_passive currents "
+            f"({len(drive.elements)} elements) applied as vacuum field sources "
+            "(ADR-005 static path; no ρ — NaN marker, dynamic stages unaffected)"
+        )
     meta_out = {k: v for k, v in report.items() if k not in ("lcfs", "freegsnke_shape")}
     (out / "FORWARD_REPLAY.json").write_text(
         json.dumps(meta_out, indent=2, default=str) + "\n", encoding="utf-8"
@@ -573,6 +614,7 @@ def _solve_via_freegsnke_venv(
     freegsnke_python: Optional[str],
     repo_root: Optional[Path],
     psi_perturbation: Optional[Dict[str, Any]] = None,
+    conductor_drive: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Subprocess FreeGSNKE solve when in-process import fails (Windows happy path)."""
     import os
@@ -593,6 +635,7 @@ def _solve_via_freegsnke_venv(
         "solv": solv,
         "t_s": float(t_s),
         "psi_perturbation": dict(psi_perturbation) if psi_perturbation else None,
+        "conductor_drive": dict(conductor_drive) if conductor_drive else None,
     }
     with tempfile.TemporaryDirectory(prefix="efit_fwd_") as td:
         pay_path = Path(td) / "payload.json"
@@ -608,15 +651,21 @@ from mast_freegsnke.physics_scalars import extract_physics_scalars
 from mast_freegsnke.profile_basis import make_profiles
 pay = json.loads(Path({str(pay_path)!r}).read_text(encoding="utf-8"))
 md = Path(pay["machine_dir"])
+cd = pay.get("conductor_drive")
 tokamak = build_machine.tokamak(
     active_coils_path=str(md / "active_coils.pickle"),
-    passive_coils_path=str(md / "passive_coils.pickle"),
+    passive_coils_path=(cd["passive_coils_path"] if cd else str(md / "passive_coils.pickle")),
     limiter_path=str(md / "limiter.pickle"),
     wall_path=str(md / "wall.pickle"),
 )
 curr = pay["currents"]
 from mast_freegsnke.tokamak_currents import set_tokamak_currents
 set_tokamak_currents(tokamak, curr)
+if cd:
+    _applied_cd = set_tokamak_currents(tokamak, cd["currents"])
+    _missing_cd = sorted(set(cd["currents"]) - set(_applied_cd))
+    if _missing_cd:
+        raise SystemExit("conductor currents not applied: " + ",".join(_missing_cd[:6]))
 g = pay["grid"]
 eq = equilibrium_update.Equilibrium(
     tokamak=tokamak,

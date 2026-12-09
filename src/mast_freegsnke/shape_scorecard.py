@@ -384,11 +384,14 @@ def build_shape_scorecard(
     time_align_note: Optional[str] = None,
     freegsnke_physics: Optional[Dict[str, Any]] = None,
     ip_closure: Optional[Dict[str, Any]] = None,
+    drive_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Assemble arXiv:2407.12432-style shape scorecard (reconstruction vs archive).
 
     ``freegsnke_physics`` is the A1 ``extract_physics_scalars`` payload; when
     absent the FreeGSNKE column stays ``None`` (never invented).
+    ``drive_mode`` labels the forward drive (measured_pf_active_only vs
+    measured_pf_plus_static_conductors) — declared provenance, never inferred.
     """
     rows: List[Dict[str, Any]] = []
 
@@ -522,6 +525,15 @@ def build_shape_scorecard(
             "This is the Pentland-style matched-drive compare (arXiv:2407.12432 spirit); "
             "remaining residual is solver/grid/basis/geometry — not unrelated currents/profiles."
         )
+        if drive_mode == "measured_pf_plus_static_conductors":
+            mode_note += (
+                " Static Level-2 pf_passive conductor currents are also driven "
+                "(ADR-005 static path — the paper's conductor setup; no ρ, NaN marker)."
+            )
+        elif drive_mode == "measured_pf_active_only":
+            mode_note += (
+                " Conductors: active-coil drive only (conductor_drive absent/disabled)."
+            )
     elif compare_mode == "reconstruction_vs_archive":
         mode_note = (
             "reconstruction_vs_archive: FreeGSNKE inverse/forward from FAIR-MAST magnetics "
@@ -534,6 +546,7 @@ def build_shape_scorecard(
     return {
         "compare_mode": compare_mode,
         "compare_mode_note": mode_note,
+        "drive_mode": drive_mode,
         "psi_convention": psi_convention,
         "psi_convention_note": (
             "FreeGSNKE and EFIT++ use poloidal flux in Wb/2π (Pentland et al. arXiv:2407.12432). "

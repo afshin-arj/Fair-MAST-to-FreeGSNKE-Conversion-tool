@@ -164,6 +164,17 @@ def _window_pf_currents(mode: str, t_i: float, dump: dict) -> dict:
     return load_pf_currents(float(t_i))
 
 
+def _resolve_conductor_drive():
+    """Declared static conductor drive (ADR-005 static path); raises if declared-broken.
+
+    Returns (drive_or_None, status). The machine passives stay untouched — the
+    drive pickle lives under inputs/conductor_drive/ only.
+    """
+    from mast_freegsnke.conductor_drive import resolve_conductor_drive
+
+    return resolve_conductor_drive(INPUTS)
+
+
 def _apply_forward_ic_psi(eq, dump: dict, grid: dict, ic_mode: str) -> str:
     """Seed t0 Forward ψ from Inverse dump when declared. Never invent ψ."""
     if ic_mode == "default":
@@ -378,6 +389,17 @@ def _forward_sample_worker(payload: dict) -> None:
     eq.plasma_psi = np.array(np.load(payload["plasma_psi_in"]), dtype=float, copy=True)
     eq.solved = False
     set_active_currents(tokamak, payload["pf_i"])
+    cd_cur = payload.get("conductor_currents")
+    if cd_cur:
+        from mast_freegsnke.tokamak_currents import set_tokamak_currents
+
+        _applied = set_tokamak_currents(tokamak, cd_cur)
+        _missing = sorted(set(cd_cur) - set(_applied))
+        if _missing:
+            raise RuntimeError(
+                "conductor currents not applied (tokamak built without the "
+                "conductor pickle?): " + ",".join(_missing[:6])
+            )
     pk = payload["profile_kwargs"]
     from mast_freegsnke.profile_basis import make_profiles
 
@@ -450,6 +472,7 @@ def _solve_forward_sample(
     ip_i: float,
     pf_i: dict,
     tokamak_pickle: Path,
+    conductor_currents: dict | None = None,
 ) -> dict:
     import pickle as _pickle
 
@@ -476,6 +499,11 @@ def _solve_forward_sample(
         "t_i": float(t_i),
         "ip_i": float(ip_i),
         "pf_i": {k: float(v) for k, v in pf_i.items()},
+        "conductor_currents": (
+            {k: float(v) for k, v in conductor_currents.items()}
+            if conductor_currents
+            else None
+        ),
         "plasma_psi_in": str(psi_in),
         "plasma_psi_out": str(psi_out),
         "result_json": str(result_json),
@@ -577,13 +605,36 @@ def main():
     solv = ea["solver"]
     mt_spec = _load_multitime_spec(solv)
 
+    conductor_drive, _cd_status = _resolve_conductor_drive()
+    _passive_path = (
+        str(conductor_drive.coils_pickle)
+        if conductor_drive is not None
+        else str(MACHINE / "passive_coils.pickle")
+    )
     tokamak = build_machine.tokamak(
         active_coils_path=str(MACHINE / "active_coils.pickle"),
-        passive_coils_path=str(MACHINE / "passive_coils.pickle"),
+        passive_coils_path=_passive_path,
         limiter_path=str(MACHINE / "limiter.pickle"),
         wall_path=str(MACHINE / "wall.pickle"),
     )
     set_active_currents(tokamak, dump.get("coil_currents", {}))
+    if conductor_drive is not None:
+        from mast_freegsnke.tokamak_currents import set_tokamak_currents
+
+        _cd0 = conductor_drive.currents_at(float(dump.get("t0") or 0.0))
+        _cd0_applied = set_tokamak_currents(tokamak, _cd0)
+        _cd0_missing = sorted(set(_cd0) - set(_cd0_applied))
+        if _cd0_missing:
+            raise RuntimeError(
+                "conductor currents not applied at t0: " + ",".join(_cd0_missing[:6])
+            )
+        print(
+            f"[INFO] conductor_drive active: {len(_cd0)} static elements "
+            f"(ADR-005 static path; authority={_cd_status})",
+            flush=True,
+        )
+    else:
+        print(f"[INFO] conductor_drive off: {_cd_status}", flush=True)
 
     eq = equilibrium_update.Equilibrium(
         tokamak=tokamak,
@@ -700,6 +751,11 @@ def main():
             for t_i in times:
                 pf_i = _window_pf_currents(_curr_mode, float(t_i), dump)
                 ip_i = interp_at_time(ip_df, float(t_i), "ip")
+                cond_i = (
+                    conductor_drive.currents_at(float(t_i))
+                    if conductor_drive is not None
+                    else None
+                )
                 pk_i, src_used = _resolve_forward_profile_kwargs(
                     dump_profile_kwargs=profile_kwargs,
                     t_i=float(t_i),
@@ -712,6 +768,7 @@ def main():
                 print(
                     f"[..] forward window sample t={float(t_i):.6f}s Ip={ip_i/1e6:.3f}MA "
                     f"currents={_curr_mode} profile_source={src_used} "
+                    f"conductors={'on' if cond_i else 'off'} "
                     f"(timeout={mt_spec['per_time_timeout_s']}s, "
                     f"max_iter={mt_spec['max_solving_iterations']})",
                     flush=True,
@@ -727,6 +784,7 @@ def main():
                     ip_i=float(ip_i),
                     pf_i=pf_i,
                     tokamak_pickle=tokamak_pickle,
+                    conductor_currents=cond_i,
                 )
                 st = str(result.get("status") or "")
                 entry = {
@@ -819,6 +877,11 @@ def main():
                         "profile_source_requested": _src_req,
                         "profile_sources_used": sorted(_src_used_rollup),
                         "window_currents": _curr_mode,
+                        "conductor_drive": (
+                            conductor_drive.summary()
+                            if conductor_drive is not None
+                            else {"enabled": False, "status": _cd_status}
+                        ),
                         "note": (
                             (
                                 "DEMO: window PF = Inverse dump coil_currents (frozen across "

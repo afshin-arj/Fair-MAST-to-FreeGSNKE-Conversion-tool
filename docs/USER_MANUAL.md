@@ -1,6 +1,6 @@
 # Fair-MAST → FreeGSNKE — User Manual
 
-**Version:** 11.40.0  
+**Version:** 11.41.0  
 **Audience:** fusion researchers, data engineers, and reviewers who need a shot-only, authority-bound path from classic MAST Level-2 data to FreeGSNKE reconstructions  
 **North star:** enter a MAST shot number; everything else is automatic  
 
@@ -275,6 +275,7 @@ Authorities are the scientific “constitution” of a run. Defaults live under 
 | `coil_limits_authority.json` | Coil current/voltage limits for planner |
 | `plasma_scalars_authority.json` | Plasma scalar targets |
 | `passive_resistivity.json` | Cited ρ for Path B5 (awaiting until cited) |
+| `conductor_drive_authority.json` | Static forward drive with Level-2 `pf_passive` conductor currents (B5-static; no ρ) |
 | `efit_compare_authority.json` | Archive compare gates |
 | `gsfit_authority.json` | GSFit peer gates (ADR-006) |
 | `uniqueness_authority.json` | Forward-solve basin sweep (perturbed restarts + root-discrimination tolerances) |
@@ -404,6 +405,40 @@ Activation refuses cohorts below `--min-shots` (default 10) unless `--allow-smal
 
 ## 11. Passives (Path B5)
 
+### B5-static: static conductor drive (shipped, `enabled: false` — measured A/B)
+
+FAIR-MAST `pf_passive` publishes **both** parallelogram geometry **and** per-segment
+`*_current` time series (EFIT-fitted conductor currents: 15 structures / 126 segments
+on shot 30201; `coil_cases` has no current channel and is skipped — its currents ARE
+the active-coil case currents). A **static** field source needs no resistivity, so the
+machinery to reproduce the Pentland et al. conductor setup ships complete:
+
+- `build_conductor_drive: true` (default) snapshots the declared authority into
+  `inputs/conductor_drive/`; when `conductor_drive_authority.json` has
+  `enabled: true` it builds `conductor_coils.pickle` (geometry, `static_only: true`,
+  **NaN** as the schema's `resistivity` — a fail-loud marker, never an invented ρ)
+  + `conductor_currents.csv`, and the forward replay applies the currents at the
+  compare time alongside active PF, recording `drive_mode` in the scorecard.
+- **The authority ships `enabled: false` because the measured A/B says so** (shot
+  30201, v11.41.0): driving the archive conductors next to *plant-measured* active
+  currents degraded typical agreement (η 0.049→0.087, ζ_median 3.1→7.2 cm, boundary
+  pushed outboard). The archive currents were fitted by EFIT++ jointly with EFIT's
+  own asymmetric **active** currents — which Level-2 does not publish — so the hybrid
+  drive is an inconsistent reference frame. Flip `enabled: true` only for a
+  consistent-drive experiment; the machinery never turns itself on.
+- Segments whose published `shapeAngle1 == shapeAngle2` (70/78 on shot 30201 —
+  degenerate zero-area parallelograms) get the documented converter fallback
+  (height perpendicular to width, this converter's 0°/90° default); the count is
+  recorded in the stage report.
+- **Quarantine:** the artifact lives only under `inputs/` — inverse / evolutive /
+  planner keep loading `machine_authority/passive_coils.pickle` (empty). Out-of-range
+  time or non-finite current at the query time is a blocking error (never
+  extrapolated). Resolve-time integrity checks reject a pickle without the NaN /
+  `static_only` markers or a CSV whose columns do not match the pickle order.
+
+### Dynamic passives still need cited ρ (ADR-005)
+
+Evolutive eddy dynamics / time-dependent vessel response still require ρ (Ω·m):
 Classic MAST Level-2 `pf_passive` publishes parallelogram geometry for vessel structures but **does not** publish resistivity. FreeGSNKE `passive_coils.pickle` requires ρ (Ω·m).
 
 Per ADR-005:

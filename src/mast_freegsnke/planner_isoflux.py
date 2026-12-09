@@ -41,7 +41,13 @@ class IsofluxSensors:
     G_Bz_full: Optional[np.ndarray] = None
 
 
-def _tokamak_from_machine(machine_dir: Path):
+def _tokamak_from_machine(machine_dir: Path, *, passive_coils_path: Optional[Path] = None):
+    """Build the tokamak from machine_authority pickles.
+
+    ``passive_coils_path`` overrides ONLY the passive pickle — used by the
+    forward replay's static conductor drive (inputs/conductor_drive/). Callers
+    that pass it must have verified the artifact (resolve_conductor_drive).
+    """
     machine_dir = Path(machine_dir)
     try:
         from freegsnke import build_machine  # type: ignore
@@ -50,9 +56,14 @@ def _tokamak_from_machine(machine_dir: Path):
             "freegsnke not importable for isoflux Green's — run with FreeGSNKE env "
             f"or soft-skip isoflux. Import error: {type(e).__name__}: {e}"
         ) from e
+    passive = (
+        Path(passive_coils_path)
+        if passive_coils_path is not None
+        else machine_dir / "passive_coils.pickle"
+    )
     return build_machine.tokamak(
         active_coils_path=str(machine_dir / "active_coils.pickle"),
-        passive_coils_path=str(machine_dir / "passive_coils.pickle"),
+        passive_coils_path=str(passive),
         limiter_path=str(machine_dir / "limiter.pickle"),
         wall_path=str(machine_dir / "wall.pickle"),
     )
