@@ -158,10 +158,19 @@ def pentland_zeta_eta(
     # positions, and a naive single-window interp silently clamps half the
     # circle (pairing opposite sides of the boundary).
     def _ext(ang: np.ndarray, rr: np.ndarray, zz: np.ndarray):
-        shift = np.array([-2.0 * math.pi, 0.0, 2.0 * math.pi])
-        ang_e = np.concatenate([ang + s for s in shift])
-        rr_e = np.tile(rr, 3)
-        zz_e = np.tile(zz, 3)
+        # Window coverage: each polyline's unwrapped window [s, s+2π] can start
+        # anywhere (atan2 branch of the start point + traversal direction — on
+        # shot 30204 the reference starts at −179.76° running clockwise, so a
+        # naive one-turn extension only reached +180° and half the theta grid
+        # clamped to the inboard point). Rotate the LABELS by whole turns so the
+        # window starts in [0, 2π): a full-turn label shift pairs the same
+        # geometric ray, so pairing truth is preserved; then one ±2π extension
+        # provably covers [0, 2π). A second extension turn is cheap insurance.
+        shift0 = -2.0 * math.pi * math.floor(float(ang[0]) / (2.0 * math.pi))
+        shifts = np.array([-2.0 * math.pi, 0.0, 2.0 * math.pi, 4.0 * math.pi]) + shift0
+        ang_e = np.concatenate([ang + s for s in shifts])
+        rr_e = np.tile(rr, len(shifts))
+        zz_e = np.tile(zz, len(shifts))
         order = np.argsort(ang_e)
         return ang_e[order], rr_e[order], zz_e[order]
 

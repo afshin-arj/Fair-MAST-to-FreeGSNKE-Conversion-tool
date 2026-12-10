@@ -378,6 +378,31 @@ def test_pentland_zeta_eta_concentric_circles() -> None:
     assert out["eta_domain_mismatch"] == pytest.approx(0.0488, abs=0.015)
 
 
+def test_zeta_clockwise_reference_starting_below_minus_pi() -> None:
+    """Shot-30204 regression: atan2 branch of the start point flips the window.
+
+    The archived reference polyline for shot 30204 starts at atan2 ≈ -179.76°
+    and runs clockwise, so its unwrapped window lands at [-540°, -180°]; a naive
+    one-turn extension only reached +180° and every theta in (180°, 360°) clamped
+    to the inboard point (zeta_max = 1.22 m against a 3 cm boundary). Labels must
+    be rotated by whole turns (same geometric ray) so the pairing covers the full
+    circle.
+    """
+    from mast_freegsnke.shape_scorecard import pentland_zeta_eta
+
+    n = 180
+    # reference: clockwise from geometric 180.24° (atan2 -> -179.76°), r = 1
+    phi_e = np.radians(180.24) - np.linspace(0.0, 2.0 * np.pi, n, endpoint=False)
+    r_e, z_e = np.cos(phi_e), np.sin(phi_e)
+    # comparison: clockwise from geometric 89.73° (atan2 -> +89.73°), r = 1.05
+    phi_f = np.radians(89.73) - np.linspace(0.0, 2.0 * np.pi, n, endpoint=False)
+    r_f, z_f = 1.05 * np.cos(phi_f), 1.05 * np.sin(phi_f)
+
+    out = pentland_zeta_eta(r_e, z_e, r_f, z_f, axis_r=0.0, axis_z=0.0, n_angles=360)
+    assert out["zeta_max_m"] == pytest.approx(0.05, abs=2e-4)
+    assert out["zeta_median_m"] == pytest.approx(0.05, abs=2e-4)
+
+
 def test_pentland_zeta_eta_identical_zero_and_axis_missing() -> None:
     from mast_freegsnke.shape_scorecard import pentland_zeta_eta
 

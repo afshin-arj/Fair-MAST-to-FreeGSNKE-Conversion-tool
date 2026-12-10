@@ -39,6 +39,11 @@ MIN_SHOTS_FOR_ACTIVATION = 10
 
 # Headline metric first in reports/tables.
 LCFS_KPI = "lcfs_mean_nn_m"
+# Pentland et al. boundary metrics (arXiv:2407.12432 eq. 5.1/5.2) — FreeGSNKE-only
+# values (reference-threshold metrics, no EFIT delta), aggregated like LCFS_KPI.
+ZETA_KPI = "lcfs_zeta_max_m"
+ETA_KPI = "lcfs_eta_domain_mismatch"
+PENTLAND_KPIS = (ZETA_KPI, ETA_KPI)
 
 
 class CohortError(ValueError):
@@ -114,6 +119,9 @@ def load_shot_metrics(run_dir: Path, *, shot: int) -> Dict[str, Any]:
     lcfs = _finite_number((obj.get("lcfs_distance") or {}).get("mean_nn_symmetric_m"))
     if lcfs is not None:
         units.setdefault(LCFS_KPI, "m")
+    for kpi, val, unit in _pentland_measured(obj):
+        if val is not None:
+            units.setdefault(kpi, unit)
 
     t_s: Optional[float] = None
     fr_status: Optional[str] = None
@@ -146,9 +154,35 @@ def load_shot_metrics(run_dir: Path, *, shot: int) -> Dict[str, Any]:
         "forward_replay_status": fr_status,
         "deltas": deltas,
         LCFS_KPI: lcfs,
+        **{kpi: val for kpi, val, _ in _pentland_measured(obj)},
         "units": units,
         "sources": sources,
     }
+
+
+def _pentland_measured(obj: Dict[str, Any]) -> List[Tuple[str, Optional[float], str]]:
+    """[(kpi, value, unit)] for the Pentland boundary metrics of one scorecard.
+
+    Prefers the ``pentland_zeta_eta`` block (computed by the shipped metric);
+    falls back to the ``lcfs_zeta_max`` / ``lcfs_eta_domain_mismatch`` rows.
+    Missing values are None — never zero-filled (law 4).
+    """
+    out: List[Tuple[str, Optional[float], str]] = []
+    block = obj.get("pentland_zeta_eta") if isinstance(obj.get("pentland_zeta_eta"), dict) else {}
+    zeta = _finite_number(block.get("zeta_max_m"))
+    eta = _finite_number(block.get("eta_domain_mismatch"))
+    rows = {
+        str(r.get("quantity")): r
+        for r in (obj.get("rows") or [])
+        if isinstance(r, dict) and r.get("quantity")
+    }
+    if zeta is None:
+        zeta = _finite_number((rows.get("lcfs_zeta_max") or {}).get("freegsnke"))
+    if eta is None:
+        eta = _finite_number((rows.get("lcfs_eta_domain_mismatch") or {}).get("freegsnke"))
+    out.append((ZETA_KPI, zeta, "m"))
+    out.append((ETA_KPI, eta, ""))
+    return out
 
 
 def build_cohort_report(
@@ -181,11 +215,26 @@ def build_cohort_report(
     else:
         lcfs_block = {"n": 0, "unit": "m", "values_by_shot": {}}
 
+    pentland_blocks: Dict[str, Dict[str, Any]] = {}
+    for kpi in PENTLAND_KPIS:
+        pairs = [(m["shot"], m[kpi]) for m in metrics if m.get(kpi) is not None]
+        block: Dict[str, Any]
+        if pairs:
+            block = _stats([v for _, v in pairs])
+            block["unit"] = "m" if kpi == ZETA_KPI else ""
+            block["values_by_shot"] = {str(s): v for s, v in pairs}
+        else:
+            block = {"n": 0, "unit": "m" if kpi == ZETA_KPI else "", "values_by_shot": {}}
+        pentland_blocks[kpi] = block
+
     thresholds: Dict[str, float] = {
         q: b["p95_abs"] for q, b in per_quantity.items() if b["n"] > 0
     }
     if lcfs_block.get("n"):
         thresholds[LCFS_KPI] = lcfs_block["p95_abs"]
+    for kpi, block in pentland_blocks.items():
+        if block.get("n"):
+            thresholds[kpi] = block["p95_abs"]
 
     sources: List[Dict[str, Any]] = []
     for m in metrics:
@@ -198,6 +247,7 @@ def build_cohort_report(
         "n_shots": len(metrics),
         "shots": [int(m["shot"]) for m in metrics],
         LCFS_KPI: lcfs_block,
+        **pentland_blocks,
         "per_quantity": per_quantity,
         "proposed_suitability_thresholds": {
             "status": "proposed_not_activated",
@@ -251,6 +301,8 @@ def format_cohort_report(report: Dict[str, Any]) -> str:
 
     lcfs = report.get(LCFS_KPI) or {}
     lines.append(_row(LCFS_KPI, lcfs))
+    for kpi in PENTLAND_KPIS:
+        lines.append(_row(kpi, report.get(kpi) or {}))
     for q in sorted(report.get("per_quantity") or {}):
         lines.append(_row(q, report["per_quantity"][q]))
 
@@ -432,6 +484,9 @@ def assess_cohort_for_shot(
     lcfs = _finite_number((obj.get("lcfs_distance") or {}).get("mean_nn_symmetric_m"))
     if lcfs is not None:
         measured[LCFS_KPI] = lcfs
+    for kpi, val, _unit in _pentland_measured(obj):
+        if val is not None:
+            measured[kpi] = val
 
     thresholds: Dict[str, Any] = th.get("thresholds") or {}
     exceeds: List[Dict[str, Any]] = []

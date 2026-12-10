@@ -36,6 +36,8 @@ def _write_scorecard(
     deltas: Dict[str, float],
     lcfs: Optional[float],
     with_replay: bool = True,
+    pentland: Optional[Dict[str, float]] = None,
+    pentland_rows_only: bool = False,
 ) -> Path:
     rows = [
         {
@@ -59,18 +61,42 @@ def _write_scorecard(
             "available": True,
         }
     )
+    payload: Dict[str, Any] = {
+        "rows": rows,
+        "lcfs_distance": {"mean_nn_symmetric_m": lcfs},
+    }
+    if pentland is not None:
+        # FreeGSNKE-only reference-threshold metrics: no EFIT delta column
+        rows.append(
+            {
+                "quantity": "lcfs_zeta_max",
+                "unit": "m",
+                "efit_archive": None,
+                "freegsnke": pentland["zeta_max_m"],
+                "delta_freegsnke_minus_efit": None,
+                "available": True,
+            }
+        )
+        rows.append(
+            {
+                "quantity": "lcfs_eta_domain_mismatch",
+                "unit": "",
+                "efit_archive": None,
+                "freegsnke": pentland["eta_domain_mismatch"],
+                "delta_freegsnke_minus_efit": None,
+                "available": True,
+            }
+        )
+        if not pentland_rows_only:
+            payload["pentland_zeta_eta"] = {
+                "zeta_max_m": pentland["zeta_max_m"],
+                "eta_domain_mismatch": pentland["eta_domain_mismatch"],
+                "reference": "Pentland et al. arXiv:2407.12432 Sec. 5",
+            }
     out = run / "04_efit_compare"
     out.mkdir(parents=True, exist_ok=True)
     sc = out / "shape_scorecard.json"
-    sc.write_text(
-        json.dumps(
-            {
-                "rows": rows,
-                "lcfs_distance": {"mean_nn_symmetric_m": lcfs},
-            }
-        ),
-        encoding="utf-8",
-    )
+    sc.write_text(json.dumps(payload), encoding="utf-8")
     if with_replay:
         (out / "forward_replay").mkdir(exist_ok=True)
         (out / "forward_replay" / "FORWARD_REPLAY.json").write_text(
@@ -187,6 +213,63 @@ def test_report_without_lcfs_has_no_lcfs_threshold(tmp_path: Path) -> None:
     assert rep["lcfs_mean_nn_m"]["n"] == 0
     assert "lcfs_mean_nn_m" not in rep["proposed_suitability_thresholds"]["thresholds"]
     assert rep["per_quantity"]["q95"]["n"] == 1
+    # Pentland metrics absent -> honest n=0 blocks, no invented thresholds
+    assert rep["lcfs_zeta_max_m"]["n"] == 0
+    assert rep["lcfs_eta_domain_mismatch"]["n"] == 0
+    assert "lcfs_zeta_max_m" not in rep["proposed_suitability_thresholds"]["thresholds"]
+
+
+def test_pentland_zeta_eta_aggregate_like_lcfs(tmp_path: Path) -> None:
+    """Cohort aggregates the paper's boundary metrics (FreeGSNKE-only values)."""
+    from mast_freegsnke.cohort_validation import ETA_KPI, ZETA_KPI
+
+    runs = tmp_path / "SHOT"
+    a = runs / "30201"
+    b = runs / "30205"
+    _write_scorecard(
+        a, deltas={"q95": 0.1}, lcfs=0.153, pentland={"zeta_max_m": 0.1602, "eta_domain_mismatch": 0.0495}
+    )
+    _write_scorecard(
+        b, deltas={"q95": -0.3}, lcfs=0.121, pentland={"zeta_max_m": 0.0405, "eta_domain_mismatch": 0.0188}
+    )
+    ma = load_shot_metrics(a, shot=30201)
+    mb = load_shot_metrics(b, shot=30205)
+    assert ma[ZETA_KPI] == pytest.approx(0.1602)
+    assert ma[ETA_KPI] == pytest.approx(0.0495)
+    assert mb[ZETA_KPI] == pytest.approx(0.0405)
+    assert ma["units"][ZETA_KPI] == "m"
+    assert ma["units"][ETA_KPI] == ""
+
+    rep = build_cohort_report([ma, mb], runs_dir=runs)
+    z = rep[ZETA_KPI]
+    assert z["n"] == 2
+    assert z["unit"] == "m"
+    assert z["values_by_shot"] == {"30201": 0.1602, "30205": 0.0405}
+    assert rep[ETA_KPI]["values_by_shot"]["30205"] == pytest.approx(0.0188)
+    th = rep["proposed_suitability_thresholds"]["thresholds"]
+    assert th[ZETA_KPI] == pytest.approx(np.percentile([0.1602, 0.0405], 95))
+    assert th[ETA_KPI] == pytest.approx(np.percentile([0.0495, 0.0188], 95))
+
+    txt = format_cohort_report(rep)
+    txt.encode("ascii")
+    assert ZETA_KPI in txt and ETA_KPI in txt
+
+
+def test_pentland_metrics_fall_back_to_rows(tmp_path: Path) -> None:
+    """Older scorecards without the pentland block still feed the cohort."""
+    from mast_freegsnke.cohort_validation import ZETA_KPI
+
+    run = tmp_path / "SHOT" / "30201"
+    _write_scorecard(
+        run,
+        deltas={"q95": 0.1},
+        lcfs=0.153,
+        pentland={"zeta_max_m": 0.07, "eta_domain_mismatch": 0.05},
+        pentland_rows_only=True,
+    )
+    m = load_shot_metrics(run, shot=30201)
+    assert m[ZETA_KPI] == pytest.approx(0.07)
+    assert m["lcfs_eta_domain_mismatch"] == pytest.approx(0.05)
 
 
 def test_skipped_runs_are_recorded_with_reason(tmp_path: Path) -> None:
@@ -382,6 +465,24 @@ def test_screen_check_clean_when_within_thresholds(tmp_path: Path) -> None:
     assert advs == []
     # quantities outside the declared thresholds are honestly unmeasured
     assert "R_out_midplane" not in check["measured"]
+
+
+def test_screen_check_measures_pentland_thresholds(tmp_path: Path) -> None:
+    _thresholds_file(tmp_path, thresholds={"lcfs_zeta_max_m": 0.1})
+    runs = tmp_path / "SHOT"
+    _write_scorecard(
+        runs / "30201",
+        deltas={"q95": 0.1},
+        lcfs=0.153,
+        with_replay=False,
+        pentland={"zeta_max_m": 0.1602, "eta_domain_mismatch": 0.0495},
+    )
+    check, advs = assess_cohort_for_shot(_FakeCfg(runs), 30201, repo_root=tmp_path)
+    assert check["status"] == "measured"
+    assert check["measured"]["lcfs_zeta_max_m"] == pytest.approx(0.1602)
+    assert [e["quantity"] for e in check["exceeds"]] == ["lcfs_zeta_max_m"]
+    assert "lcfs_zeta_max_m" in advs[0]["message"]
+    advs[0]["message"].encode("ascii")
 
 
 # --------------------------------------------------------------------------

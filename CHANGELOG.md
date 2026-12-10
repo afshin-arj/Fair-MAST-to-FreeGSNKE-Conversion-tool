@@ -1,3 +1,66 @@
+## 11.41.1 - Fix zeta window coverage (atan2 branch), cohort aggregates zeta/eta, n=5 generalization evidence
+
+### Bug fix: zeta pairing could silently clamp half the circle
+- **Root cause (found via the n=5 cohort)**: `pentland_zeta_eta`'s ±2π window
+  extension assumed each polyline's unwrapped angle window sat near [−360°, +360°].
+  The window start is the **atan2 branch of the polyline's first point** — shot
+  30204's archived EFIT boundary starts at −179.76° (one tiny negative-Z offset
+  vs 30201's +179.7°) and runs clockwise, putting its window at [−540°, −180°];
+  the extension then only reached +180°, so every θ ∈ (180°, 360°) clamped to the
+  inboard point: 164/360 angles garbage, ζ_max inflated **1.216 m against a
+  3 cm boundary** (median paired distance 0.126 m while mean NN was 0.031 m).
+- **Fix**: rotate each window's labels by **whole turns** so it starts in [0, 2π)
+  (a full-turn label shift pairs the same geometric ray — pairing truth is
+  preserved), then extend by ±2π/+4π, which provably covers [0, 2π) for any
+  start point and traversal direction. Regression test reproduces 30204's exact
+  stored order (clockwise from atan2 ≈ −179.76°): ζ_max = radius difference again.
+- Shot 30204 corrected: ζ_max **1.216 → 0.211 m**, median **0.0146 m**; shots
+  30201/30202/30203/30205 unchanged (their windows were already covered — the
+  fix is exact-preserving there).
+
+### Cohort study now aggregates the paper's boundary metrics
+- `cohort_validation` gains the Pentland KPIs `lcfs_zeta_max_m` and
+  `lcfs_eta_domain_mismatch` (extracted from the `pentland_zeta_eta` block with
+  row fallback for older scorecards; FreeGSNKE-only reference-threshold metrics
+  like `lcfs_mean_nn_m`, not delta rows): per-quantity stats + `values_by_shot`,
+  proposed p95 thresholds, the ASCII table, and the report-only screen check
+  can now measure/exceed them once explicitly activated.
+
+### n=5 generalization evidence (campaign: shipped pipeline, cached shots, compare-only config)
+Five cached shots (30201-30205) re-run end-to-end on the shipped v11.41.0
+pipeline (temp campaign config derived from `configs/default.json` with
+FreeGSNKE execution/evolutive/planner/GIF stages off — every knob declared;
+not shipped). All five: `archive_lao_np1` fit ok (41 knots), drive
+`measured_pf_active_only`, all exits 0:
+
+| shot | GS converged | rel_change | ζ_max [m] | η | mean NN [m] |
+|---|---|---|---|---|---|
+| 30201 | no (stalled) | 5.1e-3 | 0.127 | 0.046 | 0.035 |
+| 30202 | **yes** | 5.3e-7 | 0.083 | 0.079 | 0.050 |
+| 30203 | no (near) | 9.0e-5 | **0.041** | **0.019** | **0.019** |
+| 30204 | no (stalled) | 1.3e-3 | 0.211 | 0.039 | 0.031 |
+| 30205 | **yes** | 6.9e-7 | 0.227 | 0.086 | 0.061 |
+
+- **Cohort (k=5)**: ζ_max median **0.127** (min 0.041, max 0.227), η median
+  **0.046**, mean-NN median **0.035** — versus the pre-Lao single-shot 30201
+  (ζ 0.375 / η 0.219), i.e. typical agreement ~3-5× better and it **holds across
+  shots** (n=1 → n=5). **30203 is near paper-grade** (ζ 4.1 cm vs paper <3.5 cm,
+  η 0.019 vs ≤0.01): the basis can reach the paper's regime; the remaining
+  spread is shot-dependent (2/5 solves converge to the declared 1e-6; the rest
+  stall above it — recorded honestly per shot).
+- Thresholds stay `proposed_not_activated` (activation floor min_shots=10);
+  `SHOT/cohort_validation_report.json` written by the shipped CLI.
+
+### Validate
+- `tests/test_lao_np1_basis.py` +1 (clockwise/below-minus-π reference regression);
+  `tests/test_cohort_validation.py` +3 (zeta/eta aggregation, row fallback,
+  screen-side measurement) with a `pentland` fixture option; the planner-bridge
+  isoflux smoke test's skip guard now checks every local input it reads (partial
+  local state — e.g. a compare-only campaign run — skips honestly instead of
+  failing; CI clean-runner behavior unchanged).
+- Full suite (dev): **646 passed, 1 skipped**. Cohort run artifacts are local
+  (`SHOT/` gitignored); the campaign config was temp-only. Version **11.41.1**.
+
 ## 11.41.0 - Static conductor drive (ADR-005 B5-static): Level-2 pf_passive currents in the forward replay
 
 ### The upgrade

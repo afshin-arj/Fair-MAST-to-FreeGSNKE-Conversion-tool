@@ -119,11 +119,20 @@ def test_prefer_in_process_when_no_freegsnke_python(tmp_path: Path) -> None:
     assert meta.get("isoflux_cost") is False
 
 
+_SMOKE_INPUTS = (
+    SHOT / "inputs" / "pf_currents.csv",
+    SHOT / "inputs" / "window.json",
+    SHOT / "inputs" / "planner_authority" / "planner_authority.json",
+    SHOT / "inputs" / "coil_limits_authority" / "coil_limits_authority.json",
+    SHOT / "inputs" / "circuit_dynamics_snapshot.json",
+    REPO / "machine_authority" / "active_coils.pickle",
+)
+
+
 @pytest.mark.skipif(not FREEG_PY.is_file(), reason=".venv-freegsnke not present")
 @pytest.mark.skipif(
-    not (SHOT / "inputs" / "pf_currents.csv").is_file()
-    or not (REPO / "machine_authority" / "active_coils.pickle").is_file(),
-    reason="SHOT/30201 + machine_authority required for isoflux smoke",
+    not all(p.is_file() for p in _SMOKE_INPUTS),
+    reason="local SHOT/30201 planner inputs + machine_authority required for isoflux smoke",
 )
 def test_smoke_bridge_isoflux_with_freegsnke_venv() -> None:
     """With FreeGSNKE venv, bridge should engage isoflux when shape targets exist."""
