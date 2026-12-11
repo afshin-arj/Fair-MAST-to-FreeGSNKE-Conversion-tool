@@ -1,3 +1,56 @@
+## 11.42.0 - MHD-scalar scorecard: q95/q0/li/beta_p/beta_t/W_mhd FreeGSNKE vs archived EFIT++
+
+### New scorecard rows (MHD scalars, both sides at t_efit)
+- `beta_pol`, `beta_tor`, `wmhd` rows added to the shape scorecard with explicit
+  convention notes; existing `q95`/`q0`/`li`/`beta_normal`/`ip_closure` rows
+  gained archive-side values and notes. Authority `efit_compare_authority.json`
+  bumped to **v1.4** (`shape_scalars` extraction).
+
+### FreeGSNKE extraction (`physics_scalars.py`)
+- `beta_p`/`beta_t` from freegs4e `poloidalBeta1`/`toroidalBeta1` (same
+  definitions as its public `betas()`).
+- `stored_energy_J` = masked integral of p over the 2D (R,Z) grid
+  (meshgrid indexing="ij", `limiter_core_mask` — identical mask to freegs4e's
+  own betas); freegs4e exposes no stored-energy method.
+- `q95` policy: q evaluated over finite nodes only; the 0.95 value requires a
+  **local bracket at psiN in [0.94, 0.96]** — if the bracket is nonfinite the
+  row fails with `q95_local_bracket_psin_0.94_0.96_nonfinite` (honest None, no
+  invented value).
+- `ip_closure` carries a `source` field: when Ip is imposed by the profile
+  basis the delta ~0 is **constraint satisfaction, not an independent check**
+  (note attached to the row).
+
+### Archive-side extraction (`efit_compare.py`, authority v1.4)
+- Adds `q_axis` (EFM_Q_AXIS) -> `q0` row, `beta_tor_normal` (ITER beta_N)
+  -> `beta_normal` row, and the `shape_scalars` block; the old `beta_normal`
+  authority key was a zarr name mismatch (`beta_tor_normal` was in
+  `missing_vars` on all 5 shots).
+- `ip_rating` is a rating, never a current — not used as Ip anywhere.
+
+### Physics flags (`physics_flags.py`)
+- Troyon beta_N flag prefers the **archive ITER beta_N** when present: FG
+  `normalised_total_Beta` = (1/beta_p + 1/beta_t)^-1 is bounded well below 3.5
+  by construction and could never trip the flag.
+
+### n=5 evidence (30201-30205, full default rerun, all exits 0, all products present)
+Cohort median deltas (FreeGSNKE vs archived EFIT++ at t_efit):
+
+| metric | median delta | per-shot values |
+|---|---|---|
+| q95 (n=4) | +14.8% | +7.2, +19.8, +9.8, +65.8 |
+| q0 | +14.5% | +9.9 … +18.2 |
+| li | -25.6% | -9.8 … -29.6 |
+| beta_p | -30.5% | -21.9 … -32.9 |
+| beta_t | -72.1% | -66.2 … -78.7 |
+| W_mhd | -58.1% | -52.8 … -89.0 |
+
+Interpretation: the sparse-profile-basis equilibrium reproduces q0 within
+~15% and li within ~30% but under-presses the core (W_mhd and beta_t low by
+factors ~2-4) — consistent with pressure profiles built from limited channels
+(no kinetic p_e). Shot 30202's q95 stays None (local bracket nonfinite at the
+edge); all other rows populate on both sides for all 5 shots. Tests 650
+passed, 1 skipped.
+
 ## 11.41.1 - Fix zeta window coverage (atan2 branch), cohort aggregates zeta/eta, n=5 generalization evidence
 
 ### Bug fix: zeta pairing could silently clamp half the circle
