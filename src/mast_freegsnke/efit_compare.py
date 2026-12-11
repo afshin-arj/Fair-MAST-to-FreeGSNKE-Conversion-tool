@@ -41,7 +41,7 @@ class EfitCompareError(ValueError):
 @dataclass(frozen=True)
 class EfitCompareAuthority:
     authority_name: str = "efit_compare"
-    authority_version: str = "1.2"
+    authority_version: str = "1.4"
     source: str = "fairmast_level2_equilibrium"
     label: str = "FAIR-MAST EFIT++ archive (not efit-ai Fortran)"
     tokamark_reference: str = "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark"
@@ -69,9 +69,10 @@ class EfitCompareAuthority:
         "x_point_r",
         "x_point_z",
         "q95",
+        "q_axis",
         "beta_tor",
+        "beta_tor_normal",
         "beta_pol",
-        "beta_normal",
         "li",
         "wmhd",
     )
@@ -84,7 +85,10 @@ class EfitCompareAuthority:
     notes: str = (
         "ADR-002/v1.2. Prefer forward_replay scorecard when profile_trajectory is ok: "
         "measured PF + EFIT-fitted profiles → FreeGSNKE forward vs archive shapes. "
-        "Falls back to reconstruction_vs_archive. Optional side-by-side GIF."
+        "Falls back to reconstruction_vs_archive. Optional side-by-side GIF. "
+        "v1.4: extract q_axis (archive q0) and beta_tor_normal (ITER beta_N = "
+        "100*beta_tor*a*B0/Ip); beta_normal was a name mismatch — the zarr never "
+        "carries it (declared in missing_vars)."
     )
 
     def validate(self) -> None:

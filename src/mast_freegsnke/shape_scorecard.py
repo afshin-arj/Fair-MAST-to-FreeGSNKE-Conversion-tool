@@ -231,6 +231,17 @@ def _finite(x: Any) -> Optional[float]:
     return v if math.isfinite(v) else None
 
 
+def _first_present(scalars: Dict[str, Any], *keys: str) -> Optional[float]:
+    """First finite value among ``keys`` (archive var-name aliases, e.g.
+    ``beta_tor_normal`` vs legacy ``beta_normal``). None when absent — never
+    defaulted."""
+    for k in keys:
+        v = _finite(scalars.get(k))
+        if v is not None:
+            return v
+    return None
+
+
 def extract_freegsnke_shape_targets(eq: Any) -> Dict[str, Any]:
     """Best-effort shape targets from a FreeGS/FreeGSNKE equilibrium object."""
     out: Dict[str, Any] = {
@@ -452,8 +463,60 @@ def build_shape_scorecard(
         )
     _row("minor_radius", efit_scalars.get("minor_radius"), fp.get("minor_radius_m"), "m")
     _row("q95", efit_scalars.get("q95"), fp.get("q95"), "")
-    _row("q0", efit_scalars.get("q0"), fp.get("q0"), "")
-    _row("beta_normal", efit_scalars.get("beta_normal"), fp.get("beta_n"), "")
+    _row(
+        "q0",
+        _first_present(efit_scalars, "q_axis", "q0"),
+        fp.get("q0"),
+        "",
+    )
+    if _first_present(efit_scalars, "q_axis", "q0") is not None:
+        rows[-1]["note"] = (
+            "archive = zarr q_axis (EFM_Q_AXIS); FreeGSNKE = eq.q at psin=0.005 "
+            "(axis limit excluded per freegs4e)"
+        )
+    _row(
+        "beta_normal",
+        _first_present(efit_scalars, "beta_tor_normal", "beta_normal"),
+        fp.get("beta_n"),
+        "",
+    )
+    if fp.get("beta_n") is not None or _first_present(
+        efit_scalars, "beta_tor_normal", "beta_normal"
+    ) is not None:
+        rows[-1]["note"] = (
+            "archive = zarr beta_tor_normal (ITER beta_N = 100*beta_tor*a*B0/Ip); "
+            "FreeGSNKE beta_n = freegs4e normalised_total_Beta = "
+            "(1/poloidalBeta1+1/toroidalBeta1)^-1 — different definitions, "
+            "delta is a reference not a like-for-like comparison"
+        )
+    _row("beta_pol", efit_scalars.get("beta_pol"), fp.get("beta_p"), "")
+    if fp.get("beta_p") is not None or efit_scalars.get("beta_pol") is not None:
+        rows[-1]["note"] = (
+            "archive = EFIT betap 4*integral(p dV)/(R0*mu0*Ip^2) (volume-weighted); "
+            "FreeGSNKE = freegs4e poloidalBeta1 8*pi*integral(p dR dZ)/(mu0*Ip^2) "
+            "(Fiesta/Topeol, area-weighted) — delta convention-sensitive"
+        )
+    _row(
+        "beta_tor",
+        efit_scalars.get("beta_tor"),
+        None if fp.get("beta_t") is None else float(fp.get("beta_t")) * 100.0,
+        "%",
+    )
+    if fp.get("beta_t") is not None or efit_scalars.get("beta_tor") is not None:
+        rows[-1]["note"] = (
+            "archive = zarr beta_tor in % (EFM_BETAT; magnitude cross-checked "
+            "against beta_tor_normal = 100*beta_tor*a*B0/Ip); FreeGSNKE = freegs4e "
+            "toroidalBeta1 fraction scaled x100 for this row; area- vs "
+            "volume-weighted definitions differ — delta convention-sensitive"
+        )
+    _row("wmhd", efit_scalars.get("wmhd"), fp.get("stored_energy_J"), "J")
+    if fp.get("stored_energy_J") is not None or efit_scalars.get("wmhd") is not None:
+        rows[-1]["note"] = (
+            "archive = EFM_WPLASMD diamagnetic energy [J]; FreeGSNKE = "
+            "integral(p dV) core-masked on the solver grid (profile pressure) — "
+            "fast-ion/profile-source conventions can differ — delta "
+            "convention-sensitive"
+        )
     _row("li", efit_scalars.get("li"), fp.get("li"), "")
     if fp.get("li") is not None:
         rows[-1]["note"] = (
@@ -462,7 +525,10 @@ def build_shape_scorecard(
         )
     _row("ip_A", efit_scalars.get("ip"), fp.get("ip_A"), "A")
     if fp.get("ip_A") is not None and efit_scalars.get("ip") is None:
-        rows[-1]["note"] = "FreeGSNKE eq.plasmaCurrent(); archive shape scalars carry no Ip"
+        rows[-1]["note"] = (
+            "FreeGSNKE eq.plasmaCurrent(); archive shape scalars carry no Ip "
+            "(zarr ip_rating is an EFIT rating by Ip, not a current — never used)"
+        )
 
     efit_mid = None
     if efit_lcfs is not None:

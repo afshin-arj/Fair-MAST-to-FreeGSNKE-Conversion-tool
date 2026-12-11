@@ -293,6 +293,8 @@ def run_efit_forward_replay(
             eq_ip_A=(phys.get("scalars") or {}).get("ip_A"),
             measured_ip_A=float(Ip),
             t_s=float(t_s),
+            source="ip.csv via load_measured_ip_at_time (inputs/ preferred; "
+            "interpolated at t_s; never invented)",
         )
         try:
             _ps_path = out / "physics_scalars.json"

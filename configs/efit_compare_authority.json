@@ -1,6 +1,6 @@
 {
   "authority_name": "efit_compare",
-  "authority_version": "1.3",
+  "authority_version": "1.4",
   "source": "fairmast_level2_equilibrium",
   "label": "FAIR-MAST EFIT++ archive (not efit-ai Fortran)",
   "tokamark_reference": "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark",
@@ -25,9 +25,10 @@
     "x_point_r",
     "x_point_z",
     "q95",
+    "q_axis",
     "beta_tor",
+    "beta_tor_normal",
     "beta_pol",
-    "beta_normal",
     "li",
     "wmhd"
   ],
@@ -37,5 +38,5 @@
   "write_side_by_side_gif": true,
   "side_by_side_n_frames": 24,
   "side_by_side_fps": 2.0,
-  "notes": "ADR-002/v1.2. Primary scorecard prefers forward_replay when ADR-004 profile_trajectory is ok: measured PF (pf_active/coil_map) + EFIT-fitted trajectory profiles (basis declared in profile_trajectory — default Lao85_np1, the magnetics-only EFIT++ np=nF=1 basis) → FreeGSNKE forward GS, scored vs archived EFIT++ shapes (Pentland zeta/eta included). Falls back to reconstruction_vs_archive if forward_replay soft-skips. Not a live EFIT++ / efit-ai solve."
+  "notes": "ADR-002/v1.2. Primary scorecard prefers forward_replay when ADR-004 profile_trajectory is ok: measured PF (pf_active/coil_map) + EFIT-fitted trajectory profiles (basis declared in profile_trajectory — default Lao85_np1, the magnetics-only EFIT++ np=nF=1 basis) → FreeGSNKE forward GS, scored vs archived EFIT++ shapes (Pentland zeta/eta included). Falls back to reconstruction_vs_archive if forward_replay soft-skips. Not a live EFIT++ / efit-ai solve. v1.4: extract q_axis (archive q0) and beta_tor_normal (ITER beta_N = 100*beta_tor*a*B0/Ip); beta_normal was a name mismatch — the zarr never carries it (declared in missing_vars)."
 }

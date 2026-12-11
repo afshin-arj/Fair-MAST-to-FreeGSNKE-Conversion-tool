@@ -99,8 +99,16 @@ def evaluate_physics_flags(
                 q95,
             )
 
-    # beta_N / Troyon
-    beta_n = _resolve(scalars, archive_scalars, "beta_n", "beta_normal")
+    # beta_N / Troyon — prefer the archive ITER beta_N (100*beta_tor*a*B0/Ip),
+    # whose definition matches the 3.5 threshold; freegs4e's
+    # normalised_total_Beta = (1/poloidalBeta1+1/toroidalBeta1)^-1 is a
+    # different quantity that can never approach the Troyon bound, so the
+    # FreeGSNKE value is only a fallback when the archive is absent.
+    beta_n = _finite((archive_scalars or {}).get("beta_tor_normal"))
+    if beta_n is None:
+        beta_n = _finite((archive_scalars or {}).get("beta_normal"))
+    if beta_n is None:
+        beta_n = _finite((scalars or {}).get("beta_n"))
     if beta_n is None:
         unmeasured.append("beta_normal (no FreeGSNKE physics scalars and no archive value)")
     else:

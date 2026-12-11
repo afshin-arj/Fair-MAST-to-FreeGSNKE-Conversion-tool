@@ -50,6 +50,12 @@ class _FakeEq:
     def normalised_total_Beta(self) -> float:
         return 2.1
 
+    def poloidalBeta1(self) -> float:
+        return 0.49
+
+    def toroidalBeta1(self) -> float:
+        return 0.096
+
     def internalInductance1(self) -> float:
         return 0.5
 
@@ -86,6 +92,23 @@ class _FakeEq:
     def Zmagnetic(self) -> float:
         return 0.0
 
+    # --- stored-energy surface (mirrors freegs4e grid layout: 2D ij-mesh) --
+    R = np.full((4, 4), 0.9)
+    Z = np.full((4, 4), 0.1)
+    dR = 0.1
+    dZ = 0.1
+
+    class _Profiles:
+        limiter_core_mask = np.ones((4, 4))
+
+    _profiles = _Profiles()
+
+    def psiNRZ(self, r_grid: np.ndarray, z_grid: np.ndarray) -> np.ndarray:
+        return np.zeros_like(np.asarray(r_grid, dtype=float))
+
+    def pressure(self, psin: np.ndarray) -> np.ndarray:
+        return np.full_like(np.asarray(psin, dtype=float), 1000.0)
+
 
 def test_extract_physics_scalars_fake_eq_values() -> None:
     out = extract_physics_scalars(_FakeEq())
@@ -97,6 +120,12 @@ def test_extract_physics_scalars_fake_eq_values() -> None:
     assert s["q0"] == pytest.approx(float(q_arr[0]))
     assert s["ip_A"] == pytest.approx(6.15e5)
     assert s["beta_n"] == pytest.approx(2.1)
+    assert s["beta_p"] == pytest.approx(0.49)
+    assert s["beta_t"] == pytest.approx(0.096)
+    # stored energy: sum(p * 2*pi*R*dR*dZ * mask) = 1000 * 2pi*0.9*0.1*0.1 * 16
+    assert s["stored_energy_J"] == pytest.approx(
+        1000.0 * 2.0 * np.pi * 0.9 * 0.1 * 0.1 * 16
+    )
     assert s["li"] == pytest.approx(0.7)  # primary = li3 (R_geom definition)
     assert out["li_all"] == {
         "li1": 0.5,
@@ -140,6 +169,42 @@ def test_extract_physics_scalars_partial_failure_never_crashes() -> None:
     assert s["elongation_eff"] == pytest.approx(1.62)
 
 
+def test_extract_q_scalars_survive_nonfinite_tail() -> None:
+    """q95/q0 are computed where the profile is defined; gaps are declared."""
+
+    class _TailBad(_FakeEq):
+        def q(self, psinorm):  # noqa: ANN001
+            q = np.linspace(1.0, 2.5, len(psinorm))
+            q[-5:] = np.inf  # near-separatrix divergence only
+            return q
+
+    out = extract_physics_scalars(_TailBad())
+    s = out["scalars"]
+    # bracket [0.94, 0.96] is untouched -> q95 still computable
+    assert s["q95"] is not None
+    assert s["q0"] is not None
+    assert out["ok"] is True
+    assert any(n.startswith("q_nonfinite_nodes:5/199") for n in out["notes"])
+
+
+def test_extract_q95_none_when_local_bracket_nonfinite() -> None:
+    """A hole at the 95% surface itself -> honest None, never a bridged interp."""
+
+    class _BracketBad(_FakeEq):
+        def q(self, psinorm):  # noqa: ANN001
+            q = np.linspace(1.0, 2.5, len(psinorm))
+            q[np.abs(psinorm - 0.95) <= 0.011] = np.nan
+            return q
+
+    out = extract_physics_scalars(_BracketBad())
+    s = out["scalars"]
+    assert s["q95"] is None
+    assert "q95" in out["errors"]
+    assert out["ok"] is False  # q95 is required for ok
+    assert s["q0"] is not None  # axis node still fine
+    assert s["ip_A"] == pytest.approx(6.15e5)
+
+
 def test_extract_physics_scalars_is_json_serializable() -> None:
     json.dumps(extract_physics_scalars(_FakeEq()), default=str)
 
@@ -173,6 +238,21 @@ def test_ip_closure_zero_measured_has_no_relative() -> None:
     assert any("zero" in n for n in out["notes"])
 
 
+def test_ip_closure_records_source_and_declares_constraint_satisfaction() -> None:
+    # Exact match (Ip imposed by the profile basis) must say so — a ~0 delta
+    # here is constraint satisfaction, not an independent force-balance check.
+    out = ip_closure(
+        eq_ip_A=6.15e5, measured_ip_A=6.15e5, t_s=0.3, source="inputs/ip.csv"
+    )
+    assert out["source"] == "inputs/ip.csv"
+    assert out["ok"] is True
+    assert any("constraint satisfaction" in n for n in out["notes"])
+    # ordinary mismatch: no note, source passthrough
+    out2 = ip_closure(eq_ip_A=6.15e5, measured_ip_A=6.1e5, t_s=0.3)
+    assert out2["notes"] == []
+    assert out2["source"] is None
+
+
 # ---------------------------------------------------------------------------
 # build_scorecard wiring (A1 fills the None cells)
 # ---------------------------------------------------------------------------
@@ -184,7 +264,11 @@ def _scorecard(**kwargs):
     base = dict(
         efit_scalars={
             "q95": 2.3,
+            "q_axis": 1.05,
             "beta_normal": 1.9,
+            "beta_pol": 0.5,
+            "beta_tor": 9.5,
+            "wmhd": 2.1e5,
             "li": 0.85,
             "elongation": 1.7,
             "minor_radius": 0.36,
@@ -210,6 +294,9 @@ def test_scorecard_fills_physics_rows_when_available() -> None:
             "q95": 2.28,
             "q0": 0.95,
             "beta_n": 1.85,
+            "beta_p": 0.48,
+            "beta_t": 0.09,
+            "stored_energy_J": 2.0e5,
             "li": 0.8,
             "ip_A": 6.05e5,
             "elongation_eff": 1.68,
@@ -229,16 +316,45 @@ def test_scorecard_fills_physics_rows_when_available() -> None:
     # rows the archive never had
     assert _row(card, "q0")["freegsnke"] == pytest.approx(0.95)
     assert _row(card, "ip_A")["freegsnke"] == pytest.approx(6.05e5)
+    # MHD-scalar rows: archive side from zarr aliases (q_axis) + FG extraction
+    q0 = _row(card, "q0")
+    assert q0["efit_archive"] == pytest.approx(1.05)  # archive q_axis
+    assert q0["delta_freegsnke_minus_efit"] == pytest.approx(0.95 - 1.05)
+    bp = _row(card, "beta_pol")
+    assert bp["efit_archive"] == pytest.approx(0.5)
+    assert bp["freegsnke"] == pytest.approx(0.48)
+    bt = _row(card, "beta_tor")
+    assert bt["efit_archive"] == pytest.approx(9.5)  # archive in %
+    assert bt["freegsnke"] == pytest.approx(9.0)  # freegs4e fraction x100
+    assert bt["unit"] == "%"
+    wm = _row(card, "wmhd")
+    assert wm["efit_archive"] == pytest.approx(2.1e5)
+    assert wm["freegsnke"] == pytest.approx(2.0e5)
+    assert wm["unit"] == "J"
     # convention honesty on derived rows
     assert "convention" in (_row(card, "elongation").get("note") or "")
     assert "convention" in (_row(card, "li").get("note") or "")
+    assert "convention" in (_row(card, "beta_pol").get("note") or "")
+    assert "convention" in (_row(card, "beta_tor").get("note") or "")
+    assert "definitions" in (_row(card, "beta_normal").get("note") or "")
     # closure rides along as a top-level block
     assert card["ip_closure"]["ip_eq_A"] == pytest.approx(6.05e5)
 
 
 def test_scorecard_without_physics_invents_nothing() -> None:
     card = _scorecard()
-    for name in ("q95", "beta_normal", "li", "elongation", "minor_radius", "q0", "ip_A"):
+    for name in (
+        "q95",
+        "beta_normal",
+        "beta_pol",
+        "beta_tor",
+        "wmhd",
+        "li",
+        "elongation",
+        "minor_radius",
+        "q0",
+        "ip_A",
+    ):
         r = _row(card, name)
         assert r["freegsnke"] is None, name
         assert r["delta_freegsnke_minus_efit"] is None, name
@@ -282,6 +398,23 @@ def test_flags_high_beta_yellow_and_q0_info() -> None:
     names = {f["flag"]: f["severity"] for f in out["flags"]}
     assert names.get("beta_n_above_3p5_conservative_troyon") == "yellow"
     assert names.get("q0_below_1_sawtooth_core") == "info"
+
+
+def test_flags_beta_prefers_archive_iter_definition() -> None:
+    # The FG freegs4e normalised_total_Beta (series combination of poloidal/
+    # toroidal beta) can never approach the Troyon bound; the archive ITER
+    # beta_N = 100*beta_tor*a*B0/Ip must drive the flag when present.
+    out = evaluate_physics_flags(
+        scalars={"beta_n": 0.03},
+        archive_scalars={"beta_tor_normal": 3.6},
+    )
+    fl = next(
+        (f for f in out["flags"] if f["flag"] == "beta_n_above_3p5_conservative_troyon"),
+        None,
+    )
+    assert fl is not None
+    assert fl["severity"] == "yellow"
+    assert fl["value"] == pytest.approx(3.6)
 
 
 def test_flags_ip_closure_rel_gt_10_yellow() -> None:
