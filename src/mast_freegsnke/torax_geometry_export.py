@@ -14,6 +14,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional, TextIO, Tuple
 
+from .physics_scalars import q_profile
+
 
 class ToraxGeometryExportError(ValueError):
     pass
@@ -336,7 +338,8 @@ def write_geqdsk_declared_rcentr(
     data["simagx"] = 0.0
 
     qpsi = zeros([nx])
-    qpsi[1:] = eq.q(psinorm[1:])
+    # q normalized by the solve's psi_axis/psi_bndry (limiter-safe — see helper)
+    qpsi[1:] = q_profile(eq, psinorm[1:])
     qpsi[0] = qpsi[1]
     data["qpsi"] = qpsi
 

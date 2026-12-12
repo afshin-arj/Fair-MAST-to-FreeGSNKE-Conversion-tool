@@ -128,10 +128,11 @@ def run_efit_forward_replay(
     circuits: Sequence[str] = DEFAULT_CIRCUITS,
     solve_gs_fn: Optional[Callable[..., Dict[str, Any]]] = None,
     out_dir: Optional[Path] = None,
+    profile_samples_R: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
     """Forward GS at ``t_s``; persist LCFS/shape under ``04_efit_compare/forward_replay/``."""
     from .freegsnke_lcfs import lcfs_arrays_from_eq, persist_lcfs_from_eq, write_freegsnke_lcfs_csv
-    from .physics_scalars import extract_physics_scalars, ip_closure
+    from .physics_scalars import extract_physics_scalars, extract_profile_bundle, ip_closure
     from .planner_picard import load_grid_and_solver, solve_forward_gs_at_currents
     from .profile_basis import profile_knobs_for_solve
     from .shape_scorecard import extract_freegsnke_shape_targets, shape_from_lcfs_polyline
@@ -240,6 +241,7 @@ def run_efit_forward_replay(
                 freegsnke_python=freegsnke_python,
                 repo_root=repo_root,
                 conductor_drive=cd_payload,
+                profile_samples_R=profile_samples_R,
             )
         except Exception as e2:
             report["errors"].append(f"gs_solve_failed:{type(e2).__name__}:{e2}")
@@ -310,6 +312,30 @@ def run_efit_forward_replay(
             report["files"].append(str(_ps_path.as_posix()))
         except Exception as e:  # noqa: BLE001
             report["notes"].append(f"physics_scalars_write_warn:{type(e).__name__}:{e}")
+
+    # A4: 1D profile bundle for the profile-level compare (q/p/p'/FF' + psi
+    # reference + optional Thomson midplane samples) — solved eq or venv payload.
+    bundle = None
+    if eq is not None:
+        try:
+            bundle = extract_profile_bundle(eq, midplane_R=profile_samples_R)
+        except Exception as e:  # noqa: BLE001
+            report["notes"].append(f"profile_bundle_failed:{type(e).__name__}:{e}")
+    if bundle is None and isinstance(gs.get("profile_bundle"), dict):
+        bundle = gs["profile_bundle"]
+    if bundle is not None:
+        report["profile_bundle_ok"] = bool(bundle.get("ok"))
+        # carried in the RETURN value for the caller (efit_compare) — the
+        # persisted FORWARD_REPLAY.json excludes it (own file, see meta_out)
+        report["profile_bundle"] = bundle
+        try:
+            _pb_path = out / "profile_bundle.json"
+            _pb_path.write_text(
+                json.dumps(bundle, indent=2) + "\n", encoding="utf-8"
+            )
+            report["files"].append(str(_pb_path.as_posix()))
+        except Exception as e:  # noqa: BLE001
+            report["notes"].append(f"profile_bundle_write_warn:{type(e).__name__}:{e}")
 
     # A5: authority-gated input-uncertainty -> KPI error budget.
     # Shipped authority is awaiting_authority => honest soft-skip (no solves).
@@ -541,6 +567,17 @@ def run_efit_forward_replay(
         report["rel_change"] = float(_rel) if _rel is not None else None
     except (TypeError, ValueError):
         report["rel_change"] = None
+    # declared solver numerics — the stall attribution (efit_compare) reads
+    # these instead of guessing the tolerance from the note text
+    try:
+        report["solver"] = {
+            "forward_target_relative_tolerance": float(
+                solv.get("forward_target_relative_tolerance", 1e-6)
+            ),
+            "max_solving_iterations": int(solv.get("max_solving_iterations", 50)),
+        }
+    except (TypeError, ValueError, AttributeError):
+        report["solver"] = None
     if not report["converged"]:
         report["notes"].append(
             "gs_stalled_above_declared_tol: relative_change did not reach "
@@ -559,7 +596,11 @@ def run_efit_forward_replay(
             f"({len(drive.elements)} elements) applied as vacuum field sources "
             "(ADR-005 static path; no ρ — NaN marker, dynamic stages unaffected)"
         )
-    meta_out = {k: v for k, v in report.items() if k not in ("lcfs", "freegsnke_shape")}
+    meta_out = {
+        k: v
+        for k, v in report.items()
+        if k not in ("lcfs", "freegsnke_shape", "profile_bundle")
+    }
     (out / "FORWARD_REPLAY.json").write_text(
         json.dumps(meta_out, indent=2, default=str) + "\n", encoding="utf-8"
     )
@@ -617,6 +658,7 @@ def _solve_via_freegsnke_venv(
     repo_root: Optional[Path],
     psi_perturbation: Optional[Dict[str, Any]] = None,
     conductor_drive: Optional[Dict[str, Any]] = None,
+    profile_samples_R: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
     """Subprocess FreeGSNKE solve when in-process import fails (Windows happy path)."""
     import os
@@ -638,6 +680,11 @@ def _solve_via_freegsnke_venv(
         "t_s": float(t_s),
         "psi_perturbation": dict(psi_perturbation) if psi_perturbation else None,
         "conductor_drive": dict(conductor_drive) if conductor_drive else None,
+        "profile_samples_R": (
+            [float(x) for x in profile_samples_R]
+            if profile_samples_R is not None
+            else None
+        ),
     }
     with tempfile.TemporaryDirectory(prefix="efit_fwd_") as td:
         pay_path = Path(td) / "payload.json"
@@ -649,7 +696,7 @@ from pathlib import Path
 import numpy as np
 from freegsnke import build_machine, equilibrium_update, GSstaticsolver
 from mast_freegsnke.freegsnke_lcfs import lcfs_arrays_from_eq
-from mast_freegsnke.physics_scalars import extract_physics_scalars
+from mast_freegsnke.physics_scalars import extract_physics_scalars, extract_profile_bundle
 from mast_freegsnke.profile_basis import make_profiles
 pay = json.loads(Path({str(pay_path)!r}).read_text(encoding="utf-8"))
 md = Path(pay["machine_dir"])
@@ -700,6 +747,9 @@ out = {{
     "grid": {{"R": np.asarray(eq.R, dtype=float), "Z": np.asarray(eq.Z, dtype=float),
              "nx": int(eq.nx), "ny": int(eq.ny)}},
     "physics_scalars": extract_physics_scalars(eq),
+    "profile_bundle": extract_profile_bundle(
+        eq, midplane_R=pay.get("profile_samples_R")
+    ),
 }}
 try:
     out["total_psi"] = np.asarray(eq.psi(), dtype=float)

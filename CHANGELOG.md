@@ -1,3 +1,78 @@
+## 11.43.0 - Profile-level compare (A4), pressure-source audit, stall attribution, edge-q normalization fix
+
+### Profile-level compare (`profile_compare.py`, authority v1.6)
+- Four profiles, both sides at t_efit: `q`, `p`, `pprime` compared **absolute**
+  and `ffprime` **shape-only** (archive `f_df_dpsi` units attribute truncated)
+  on the archive's 65-node psiN grid — rel L1 + Pearson per row.
+- Archive q-profile validation: chord-based `EFM_Q(R)` mapped to psiN between
+  psi_bndry crossings (both branches kept; spread = resolution quality).
+- `pressure_audit`: decomposes the W-gap honestly — `W_dia` (EFM_WPLASMD,
+  includes fast-ion content) vs `W_thermal` = sum(p*dV) over polygon-masked
+  cells (V ratio vs published volume reported) vs `W_fg` vs `W_electron` from
+  Thomson p_e (Pa; channel Z not published -> `assume_midplane_z0_unverified`
+  declared). No sigma arrays exist in the archive: deltas are reported
+  without error bars (declared).
+- li-betaN diagram with Troyon beta_N,max = g = 3.5 (declared, not fitted);
+  B0 = **|EFM_BVAC_RMAG|** — the archive value is signed (field direction,
+  -0.437 T on 30201) and the positivity guard had silently null'd the limit
+  before this release.
+- Authority `efit_compare_authority.json` **v1.4 -> v1.6**:
+  v1.5 `profile_compare_enabled`, `thomson_group`,
+  `thomson_channel_z_policy`, `ffprime_mode`, `troyon_g`; v1.6 `bvac_rmag`
+  added to `shape_scalars` with a validate() fail-fast (it existed in the
+  zarr all along but was never declared, so the Troyon limit was always null).
+
+### Edge-q normalization fix (`physics_scalars.q_profile`)
+- Root cause (rebuild probe, shot 30202): the forward solve is a **limiter
+  configuration** (psi_bndry = saved LCFS, 0.0114) but freegs4e
+  `find_safety` re-normalizes psiN against `find_critical`'s first X-point —
+  for this shot an external coil-field saddle at R=1.73, psi=-0.102. The true
+  LCFS therefore lands at psiN=0.317, q goes nonfinite from psiN~=0.42
+  (exactly the recorded 116/199 nodes) and the q95 band sits in open field.
+- `q_profile()` passes the solve's own `psi_axis`/`psi_bndry` explicitly (a
+  real X-point position is kept only when its psi matches `psi_bndry`, else a
+  synthetic marker — the psi value is what normalizes), falls back to `eq.q()`
+  on any failure, and declares the override in notes
+  (`q_normalized_by_solve_psi_bndry`).
+- Evidence: 30202 q95 None -> 7.03 with 199/199 finite nodes; diverted 30201
+  control bit-identical (LCFS at psiN=1.0000). Wired into extract_physics_scalars,
+  the profile bundle, and the torax GEQDSK qpsi line.
+
+### Stall attribution (`stall_attribution.py`)
+- 3/5 forward solves stalled against the declared tolerance 1e-6
+  (30201: 5.09e-3, 30203: 9.02e-5, 30204: 1.34e-3; 30202/30205 converged);
+  the declared `execution_authority.solver.forward_target_relative_tolerance`
+  and `max_solving_iterations` are now surfaced in FORWARD_REPLAY.json.
+- The Newton-Kantorovich residual is a single scalar, not term-decomposable
+  post hoc — attribution ranks observable post-solve disagreement instead:
+  boundary (mean NN / minor radius), q95, li, beta_N relative deltas;
+  `ip_closure` is reported but **never dominant** (Ip is imposed by the
+  profile basis — delta ~0 by construction, constraint satisfaction not an
+  independent check). Dominant = max relative disagreement > 0.05, else
+  `none_material`. Writes `stall_attribution.json` + a COMPARE.md section.
+
+### Confinement H-factor: blocked with evidence (ships without tau_E)
+- Public Level-2 carries no auxiliary heating power: no NBI/ICRH group in
+  `shots/<N>.zarr`, `controllers` = shot_id/time/zip_proxy only, `summary` =
+  power_ohm/power_radiated only, `bolometer` = radiated only. tau_E from
+  P_heat is therefore **not computable without inventing input** — the
+  inventory is recorded as the block evidence and the li-betaN diagram ships
+  as the confinement diagnostic instead.
+
+### n=5 evidence (30201-30205, full default rerun, all exits 0, `profile_compare ok` on all 5)
+
+| check | result |
+|---|---|
+| q95 FG vs archive | median **+17.2%** (n=5: +7.2, +17.2, +19.8, +9.8, +37.1) — 30202 now populates (was `nonfinite`, edge-q fix) and 30205 improved from +65.8% (v11.42.0) to +37.1% under the corrected normalization |
+| profile rel L1 (range over 5 shots) | q 9.4-22.3%, p 0.9-16.3%, p' 0.7-6.5%, FF' 0.02-5.5% (shape-only) |
+| W_fg vs archive thermal | median **+0.5%** (range -40.0 ... +10.7%; 30202/30205 are the low-pressure limiter-side shots, reported with the audit decomposition) |
+| Troyon limit | 5/5 populated = 3.5 |
+| forward solves | 3 stalled (30201: 5.09e-3, 30203: 9.02e-5, 30204: 1.33e-3) vs declared 1e-6; 2 converged (30202: 5.26e-7, 30205: 6.93e-7) |
+| dominant stall term | `beta_n_rel_delta` on all 5 shots — the systematic under-beta_N disagreement, consistent with the v11.42.0 under-pressing interpretation |
+| pressure-audit plots | 6/6 on 30201/30203/30204; 5/6 on 30202/30205 (`pressure_audit.png` honestly skipped — no Thomson stations on those shots) |
+
+Tests 685 passed, 1 skipped.
+
 ## 11.42.0 - MHD-scalar scorecard: q95/q0/li/beta_p/beta_t/W_mhd FreeGSNKE vs archived EFIT++
 
 ### New scorecard rows (MHD scalars, both sides at t_efit)

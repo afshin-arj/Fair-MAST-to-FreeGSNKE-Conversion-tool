@@ -41,7 +41,7 @@ class EfitCompareError(ValueError):
 @dataclass(frozen=True)
 class EfitCompareAuthority:
     authority_name: str = "efit_compare"
-    authority_version: str = "1.4"
+    authority_version: str = "1.6"
     source: str = "fairmast_level2_equilibrium"
     label: str = "FAIR-MAST EFIT++ archive (not efit-ai Fortran)"
     tokamark_reference: str = "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark"
@@ -75,6 +75,7 @@ class EfitCompareAuthority:
         "beta_pol",
         "li",
         "wmhd",
+        "bvac_rmag",
     )
     lcfs_vars: Tuple[str, ...] = ("lcfs_r", "lcfs_z")
     psi_var: str = "psi"
@@ -82,13 +83,29 @@ class EfitCompareAuthority:
     write_side_by_side_gif: bool = True
     side_by_side_n_frames: int = 16
     side_by_side_fps: float = 2.0
+    # v1.5: profile-level compare (A4)
+    profile_compare_enabled: bool = True
+    thomson_group: str = "thomson_scattering"
+    thomson_channel_z_policy: str = "assume_midplane_z0_unverified"
+    ffprime_mode: str = "shape_only"
+    troyon_g: float = 3.5
     notes: str = (
         "ADR-002/v1.2. Prefer forward_replay scorecard when profile_trajectory is ok: "
         "measured PF + EFIT-fitted profiles → FreeGSNKE forward vs archive shapes. "
         "Falls back to reconstruction_vs_archive. Optional side-by-side GIF. "
         "v1.4: extract q_axis (archive q0) and beta_tor_normal (ITER beta_N = "
         "100*beta_tor*a*B0/Ip); beta_normal was a name mismatch — the zarr never "
-        "carries it (declared in missing_vars)."
+        "carries it (declared in missing_vars). "
+        "v1.5: profile-level compare (q/p/p'/FF' FG vs archive at t_efit), Thomson "
+        "p_e pressure-source audit, li-beta_N diagram. q is EFM_Q(R) on the z=0 "
+        "chord (mapped to psiN via psi(R,0) between psi=psi_b crossings, both "
+        "branches kept); pprime/ffprime are psiN-native. FF' shape-only (archive "
+        "units attr truncated). Thomson channel Z not published — Z=0 assumed "
+        "(unverified). Archive carries no sigma arrays — deltas have no error bars. "
+        "Troyon g=3.5 declared, not fitted. "
+        "v1.6: bvac_rmag (archive EFM_BVAC_RMAG) added to shape_scalars as the "
+        "Troyon beta_N limit source B0 — it existed in the zarr but was never "
+        "declared, so the limit came out null."
     )
 
     def validate(self) -> None:
@@ -133,6 +150,28 @@ class EfitCompareAuthority:
         if not str(self.validation_reference).strip():
             raise EfitCompareError(
                 "validation_reference required (cite Phys. Scr. 100 025608, 2025 / arXiv:2407.12432 or successor)"
+            )
+        # v1.5 profile compare
+        if not str(self.thomson_group).strip():
+            raise EfitCompareError("thomson_group required when profile compare is enabled")
+        allowed_z = {"assume_midplane_z0_unverified"}
+        if self.thomson_channel_z_policy not in allowed_z:
+            raise EfitCompareError(
+                f"unsupported thomson_channel_z_policy {self.thomson_channel_z_policy!r} "
+                f"(allowed: {sorted(allowed_z)} — Level-2 publishes channel R only)"
+            )
+        if self.ffprime_mode != "shape_only":
+            raise EfitCompareError(
+                f"unsupported ffprime_mode {self.ffprime_mode!r} "
+                "(v1.5: shape_only — archive units attr 'rad * T' is truncated metadata)"
+            )
+        if not (math.isfinite(self.troyon_g) and self.troyon_g > 0.0):
+            raise EfitCompareError("troyon_g must be a positive finite declared constant")
+        # v1.6: Troyon limit source B0 must be declared for the profile compare
+        if self.profile_compare_enabled and "bvac_rmag" not in self.shape_scalars:
+            raise EfitCompareError(
+                "shape_scalars must declare 'bvac_rmag' (archive EFM_BVAC_RMAG) "
+                "when profile compare is enabled — Troyon beta_N limit source B0"
             )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -182,6 +221,13 @@ def load_efit_compare_authority(path: Path) -> EfitCompareAuthority:
         write_side_by_side_gif=bool(obj.get("write_side_by_side_gif", True)),
         side_by_side_n_frames=int(obj.get("side_by_side_n_frames", 16) or 16),
         side_by_side_fps=float(obj.get("side_by_side_fps", 2.0) or 2.0),
+        profile_compare_enabled=bool(obj.get("profile_compare_enabled", True)),
+        thomson_group=str(obj.get("thomson_group", "thomson_scattering")),
+        thomson_channel_z_policy=str(
+            obj.get("thomson_channel_z_policy", "assume_midplane_z0_unverified")
+        ),
+        ffprime_mode=str(obj.get("ffprime_mode", "shape_only")),
+        troyon_g=float(obj.get("troyon_g", 3.5) or 3.5),
         notes=str(obj.get("notes", EfitCompareAuthority().notes)),
     )
     auth.validate()
@@ -218,6 +264,8 @@ class EfitCompareReport:
     scorecard_source: str = "reconstruction"
     shape_scorecard: Optional[Dict[str, Any]] = None
     physics_flags: Optional[Dict[str, Any]] = None
+    profile_compare: Optional[Dict[str, Any]] = None
+    stall_attribution: Optional[Dict[str, Any]] = None
     warnings: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     fix_hint: str = ""
@@ -785,6 +833,19 @@ def run_efit_compare(
     fwd_phys: Optional[Dict[str, Any]] = None
     fwd_closure: Optional[Dict[str, Any]] = None
     fwd_drive_mode: Optional[str] = None
+    fwd_bundle: Optional[Dict[str, Any]] = None
+
+    # A4: Thomson channel R for the profile bundle's midplane mapping (Z=0
+    # assumed — declared in profile_compare notes and the authority).
+    from .profile_compare import load_thomson_at_time
+
+    thom = load_thomson_at_time(cache_dir, t_cmp)
+    if not thom.get("ok"):
+        report.warnings.append(
+            "thomson_unavailable:"
+            + ",".join(f"{k}={v}" for k, v in (thom.get("errors") or {}).items())[:200]
+        )
+
     want_fwd = bool(getattr(auth, "enable_forward_replay", True)) and auth.compare_mode in (
         "forward_replay",
         "both",
@@ -817,12 +878,15 @@ def run_efit_compare(
                     freegsnke_python=freegsnke_python,
                     repo_root=repo_root,
                     out_dir=out / "forward_replay",
+                    profile_samples_R=(thom.get("R_m") if thom.get("ok") else None),
                 )
             report.forward_replay = {
                 k: v
                 for k, v in fwd.items()
-                if k not in ("lcfs", "freegsnke_shape")
+                if k not in ("lcfs", "freegsnke_shape", "profile_bundle")
             }
+            if isinstance(fwd.get("profile_bundle"), dict):
+                fwd_bundle = fwd["profile_bundle"]
             if isinstance(fwd.get("physics_scalars"), dict):
                 fwd_phys = fwd["physics_scalars"]
             if isinstance(fwd.get("ip_closure"), dict):
@@ -918,8 +982,100 @@ def run_efit_compare(
     flags_path.write_text(json.dumps(report.physics_flags, indent=2) + "\n", encoding="utf-8")
     report.files_written.append(_rel(run_dir, flags_path))
 
+    # A4: profile-level compare + Thomson pressure-source audit + li-beta_N.
+    pc_full_report: Optional[Dict[str, Any]] = None
+    # plots dir must exist before the profile-compare block (it writes plots)
     plots_dir = out / "plots"
     plots_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from .profile_compare import (
+            build_profile_compare,
+            extract_archive_profiles,
+            load_summary_ip,
+            write_profile_compare,
+            write_profile_plots,
+        )
+
+        if bool(getattr(auth, "profile_compare_enabled", True)):
+            arch_scalars = dict(snap.get("scalars") or {})
+            ip_sum = load_summary_ip(cache_dir, report.t_efit)
+            if ip_sum is not None:
+                arch_scalars["ip_summary_A"] = ip_sum
+            thomson_pc: Optional[Dict[str, Any]] = dict(thom) if thom.get("ok") else None
+            arch_prof = extract_archive_profiles(
+                ds,
+                idx,
+                lcfs=lcfs,
+                scalars=arch_scalars,
+                midplane_R=(thom.get("R_m") if thom.get("ok") else None),
+            )
+            if thomson_pc is not None and arch_prof.get("midplane_psin") is not None:
+                thomson_pc["psin"] = arch_prof["midplane_psin"]
+            pc = build_profile_compare(
+                shot=shot,
+                t_efit=report.t_efit,
+                archive=arch_prof,
+                bundle=fwd_bundle,
+                thomson=thomson_pc,
+                fg_scalars=fwd_phys,
+                archive_scalars=arch_scalars,
+            )
+            pc_full_report = pc
+            for pf in write_profile_compare(out, pc, shot=shot):
+                report.files_written.append(_rel(run_dir, Path(pf)))
+            for pf in write_profile_plots(
+                plots_dir,
+                pc,
+                shot=shot,
+                arch=arch_prof,
+                bundle=fwd_bundle,
+                thomson=thomson_pc,
+            ):
+                report.plots_written.append(_rel(run_dir, Path(pf)))
+            report.profile_compare = {
+                "ok": pc.get("ok"),
+                "rows": [
+                    {
+                        "profile": r.get("profile"),
+                        "mode": r.get("mode"),
+                        "archive": r.get("archive"),
+                        "freegsnke": r.get("freegsnke"),
+                        "rel_l1": (r.get("metrics") or {}).get("rel_l1_integral"),
+                        "pearson_r": (r.get("metrics") or {}).get("pearson_r"),
+                    }
+                    for r in pc.get("rows") or []
+                ],
+                "pressure_audit_ok": (pc.get("pressure_audit") or {}).get("ok"),
+                "li_beta_n_ok": (pc.get("li_beta_n") or {}).get("ok"),
+                "archive_validation": pc.get("archive_validation"),
+                "files": ["profile_compare.json", "profile_compare.csv"],
+            }
+            if not pc.get("ok"):
+                report.warnings.append(
+                    "profile_compare_partial:"
+                    + ";".join(str(x) for x in (pc.get("errors") or []))[:300]
+                )
+    except Exception as e:
+        report.warnings.append(f"profile_compare_failed:{type(e).__name__}:{e}")
+
+    # --- stall attribution (item 3): which observable term disagrees most
+    # when the forward GS solve stops above the declared tolerance --------
+    try:
+        from .stall_attribution import build_stall_attribution
+
+        sa = build_stall_attribution(
+            forward_replay=report.forward_replay,
+            shape_scorecard=report.shape_scorecard,
+            archive_scalars=dict(snap.get("scalars") or {}),
+        )
+        if sa is not None:
+            report.stall_attribution = sa
+            sa_path = out / "stall_attribution.json"
+            sa_path.write_text(json.dumps(sa, indent=2) + "\n", encoding="utf-8")
+            report.files_written.append(_rel(run_dir, sa_path))
+    except Exception as e:  # noqa: BLE001 — report-only, never fail the stage
+        report.warnings.append(f"stall_attribution_failed:{type(e).__name__}:{e}")
+
     if _HAS_MPL:
         # Shape timeseries (first few available)
         plot_vars = [c for c in scalar_cols if c != "time" and np.isfinite(scalar_cols[c]).sum() >= 2][:6]
@@ -1090,6 +1246,107 @@ def run_efit_compare(
     ]
     for k, v in (snap.get("scalars") or {}).items():
         md_lines.append(f"| `{k}` | {v if v is not None else '—'} |")
+    md_lines += ["", "## Profile-level compare (A4)", ""]
+    pc_rep = report.profile_compare or {}
+    if pc_rep:
+        md_lines.append(f"- profile_compare ok: `{pc_rep.get('ok')}`")
+        _av = pc_rep.get("archive_validation") or {}
+        if _av.get("q95_rel_err") is not None:
+            md_lines.append(
+                "- archive q-profile validation: "
+                f"q(ψN=0.95)={_av.get('q95_from_profile')} vs q95 scalar "
+                f"{_av.get('q95_scalar')} (rel {_av.get('q95_rel_err'):.3%})"
+            )
+        if _av.get("volume_grid_vs_published_ratio") is not None:
+            md_lines.append(
+                f"- grid V(psiN<=1)/published volume: "
+                f"{_av.get('volume_grid_vs_published_ratio'):.3f}"
+            )
+        md_lines += [
+            "",
+            "| Profile | Mode | Archive | FreeGSNKE | rel L1 (band) | Pearson r |",
+            "|---------|------|---------|-----------|---------------|-----------|",
+        ]
+        for r in pc_rep.get("rows") or []:
+            md_lines.append(
+                "| `{p}` | {m} | {a} | {f} | {rl} | {pr} |".format(
+                    p=r.get("profile"),
+                    m=r.get("mode"),
+                    a=r.get("archive"),
+                    f=r.get("freegsnke"),
+                    rl=r.get("rel_l1") if r.get("rel_l1") is not None else "—",
+                    pr=r.get("pearson_r") if r.get("pearson_r") is not None else "—",
+                )
+            )
+        md_lines += [
+            "",
+            "_FF' is shape-only (archive units attr truncated); p/p'/q absolute; "
+            "archive carries no sigma arrays — deltas are reported without error bars._",
+            "",
+            "### Pressure-source audit",
+            "",
+        ]
+        pa = (pc_full_report or {}).get("pressure_audit") or {}
+        if pa:
+            for k in (
+                "W_dia_archive_J",
+                "W_thermal_archive_J",
+                "W_dia_minus_thermal_J",
+                "W_fg_J",
+                "W_fg_vs_thermal_archive_rel",
+                "W_electron_thomson_J",
+                "W_thermal_archive_same_range_J",
+                "W_electron_vs_archive_thermal_rel",
+                "thomson_psiN_covered",
+            ):
+                if pa.get(k) is not None:
+                    md_lines.append(f"- `{k}`: {pa[k]}")
+            for n in pa.get("notes") or []:
+                md_lines.append(f"- _{n}_")
+        md_lines += ["", "### li–βN operational point", ""]
+        lb = (pc_full_report or {}).get("li_beta_n") or {}
+        if lb:
+            for pt in lb.get("points") or []:
+                md_lines.append(
+                    f"- {pt.get('side')}: li={pt.get('li')}, βN={pt.get('beta_n')}"
+                )
+            if lb.get("troyon_limit_beta_n") is not None:
+                md_lines.append(
+                    f"- Troyon limit βN,max = {lb.get('troyon_limit_beta_n')} "
+                    f"(g={lb.get('troyon_g')}, declared)"
+                )
+    else:
+        md_lines.append("_unavailable (profile compare failed to build)_")
+    md_lines += ["", "## Stall attribution (forward GS)", ""]
+    sa_md = report.stall_attribution
+    if sa_md:
+        terms = sa_md.get("terms") or {}
+        md_lines.append(
+            f"- stalled: `{sa_md.get('stalled')}` — rel_change="
+            f"{sa_md.get('rel_change')} vs declared tol="
+            f"{sa_md.get('declared_tol')} (max_solving_iterations="
+            f"{sa_md.get('max_solving_iterations')})"
+        )
+        md_lines.append(
+            f"- dominant term: `{sa_md.get('dominant_term')}` "
+            f"(material threshold {sa_md.get('material_rel')})"
+        )
+        for k in (
+            "boundary_rel",
+            "q95_rel_delta",
+            "li_rel_delta",
+            "beta_n_rel_delta",
+            "ip_closure_rel_pct",
+        ):
+            if terms.get(k) is not None:
+                md_lines.append(f"- `{k}`: {terms[k]}")
+        if terms.get("ip_closure_note"):
+            md_lines.append(f"- _{terms['ip_closure_note']}_")
+        if sa_md.get("method_note"):
+            md_lines.append(f"- _{sa_md['method_note']}_")
+        md_lines.append("- file: `stall_attribution.json`")
+    else:
+        md_lines.append("_unavailable (no forward replay)_")
     md_lines += [
         "",
         "## Files",
@@ -1099,7 +1356,10 @@ def run_efit_compare(
         "- `efit_snapshot.json`",
         "- `efit_lcfs.csv` (when available)",
         "- `efit_psi.npz` (when available)",
-        "- `plots/` (incl. `freegsnke_efit_side_by_side.gif` when written)",
+        "- `profile_compare.json` / `profile_compare.csv` (A4, when built)",
+        "- `stall_attribution.json` (when a forward replay exists)",
+        "- `plots/` (incl. `profiles_compare.png`, `pressure_audit.png`, "
+        "`li_beta_n.png`, `freegsnke_efit_side_by_side.gif` when written)",
         "",
         "## Honesty",
         "",
