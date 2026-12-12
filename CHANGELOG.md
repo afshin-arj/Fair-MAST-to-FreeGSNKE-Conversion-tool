@@ -1,3 +1,92 @@
+## 11.44.0 - Confinement H-factor: tau_E + IPB98(y,2) H98y2 (authority v1.7)
+
+### FAIR-MAST search: the 11.43.0 block is lifted
+The 11.43.0 blocker (no public auxiliary-heating power) was re-investigated
+across every FAIR-MAST surface; **Level-2 `summary/power_nbi` exists for
+30202-30205** (UDA `ANB_TOT_SUM_POWER`, W) and is absent only for 30201:
+
+| source | 30201 | 30202-30205 |
+|---|---|---|
+| level-2 `shots/<N>.zarr` `summary/power_nbi` | absent | **present** (medians 3.56-3.67 MW, n=592-788, finite) |
+| level-2 metadata (15 groups / 496 nodes) | no power group | `summary.power_nbi` node |
+| level-1 (34 groups / 1177 arrays) | no `anb` group; `esm/p_aux` = fill sentinel -1e7 | `esm` present (MAST's own confinement analysis) |
+| level-1 `esm` (cross-check) | all fill sentinels | `p_aux` 3.60e6 W vs level-2 3.67e6 W (30202, 0.2-0.4 s) |
+| `tokamark/v1/<N>/summary` | 6 arrays, no power | not used (level-2 is the authority) |
+
+30201 keeps a **structured `blocked_missing_aux_power` null** with the summary
+variable inventory as evidence (its neutron rate 1.10e14 rivals the NBI shots,
+so NBI may have fired — but no public source records its power, and
+P_ohm-only tau_E would understate P_heat). P_aux is never invented.
+
+### `confinement.py` (new module)
+- `tau_E(t) = W/(P_ohm + P_nbi - dW/dt)`; `dW/dt` via `np.gradient` on the
+  **full** equilibrium time series (no smoothing, no fits), windowed after.
+- **Dual-W convention** (authority `confinement_w_policy`): thermal
+  `sum(p*dV)` = primary for H98y2 (matches IPB98y2 W_MHD + the MAST ESM);
+  archive `wmhd` (EFM_WPLASMD, includes fast ions) reported alongside; the
+  primary is always named in `w_convention_primary`, and `h98y2` /
+  `h98y2_diamagnetic` are both emitted. When thermal extraction fails the
+  result falls back to the diamagnetic basis and says so in `notes`.
+- IPB98(y,2) `tau_E98 = 0.0562 Ip^0.93 Bt^0.15 P^-0.69 ne^0.41 R^1.97 eps^0.19`
+  with coefficients + citation (`ipb98y2_reference`: ITER Physics Basis,
+  Nucl. Fusion 39 (1999) 2175 Eq. 11) **declared in authority v1.7**, never
+  hardcoded; golden-fixture tested (0.012230189075593456 s).
+- Declared policies, echoed in output: ne = `line_average_n_e` as
+  volume-average proxy (same ne_bar the MAST ESM uses); R0 =
+  `(rpsi100_in + rpsi100_out)/2` (flagged `magnetic_axis_r` fallback;
+  `major_radius` is the R **grid coord**, not a time series — verified);
+  aggregation = median over the window; summary interp = linear, **no
+  extrapolation** outside the summary time extent.
+- **Regime advisory** (report-only, authority `confinement_transient_dwdt_frac`
+  = 0.5): `|dW/dt| > 50%` of P_heat -> `regime_flag: ramp_transient` with a
+  note that the stationary IPB98(y,2) H-mode regime does not apply — the
+  number is still reported, never silently dropped. Windows with <5 samples
+  get a declared thin-window note; the sample count is always in the output.
+- Deterministic writers: `confinement.json` + `confinement.csv` (byte-stable,
+  no timestamps, strict JSON) + `plots/tau_e_trace.png` (powers and tau_E vs
+  tau_E98, both conventions). Blocked runs write the JSON evidence only.
+
+### Wiring (`efit_compare.py`, authority **v1.6 -> v1.7**)
+- New authority fields: `confinement_enabled`, `ipb98y2_coeffs`,
+  `ipb98y2_reference`, `confinement_ne_policy`, `confinement_w_policy`,
+  `confinement_r0_policy`, `confinement_transient_dwdt_frac` — all validated
+  fail-fast (7 finite coeffs, positive C, positive frac, allowed policy
+  enums); `rpsi100_in`/`rpsi100_out` added to `shape_scalars` with a
+  validate() requirement.
+- Report gains `confinement`; stage wiring after stall attribution (lazy
+  import, report-only on failure); COMPARE.md section
+  "Confinement (tau_E, IPB98(y,2))" with regime flag and files list.
+
+### Validation (n=5, full stage re-run, shipped v1.7 config)
+| shot | status | conv | window | P_heat MW | tau_E ms | tau_E98 ms | H98y2 |
+|---|---|---|---|---|---|---|---|
+| 30201 | `blocked_missing_aux_power` | - | - | - | - | - | - |
+| 30202 | ok (2 smp, `ramp_transient`) | diamagnetic | 0.1008-0.1136 | 2.633 | 61.4 (dia) | 8.41 | 7.274 (flagged: formation transient) |
+| 30203 | ok | thermal | 0.205-0.4142 | 3.974 | 22.7 | 17.79 | **1.353** (dia 3.163) |
+| 30204 | ok | thermal | 0.1938-0.3976 | 4.156 | 20.5 | 16.81 | **1.237** (dia 3.072) |
+| 30205 | ok | thermal | 0.1664-0.3804 | 4.338 | 7.8 (th) / 52.4 (dia) | 11.54 | **0.723** (dia 3.667) |
+
+- **ESM cross-check** (level-1 `esm`, 30202, 0.2-0.4 s): `tau_e_guess`
+  20.4 ms, `iter98pby2` 18.0 ms, `h_iter98pby2` 1.107 — our 30203/30204
+  thermal tau_E 20-23 ms and tau_E98 17-18 ms agree at the same scale.
+- Thermal-W construction reproduces the 11.43.0 pressure audit exactly at
+  t_efit (30205: 47.0 kJ both) — the W_th/W_dia gap is the archive property
+  the audit documents, reported via the dual convention.
+- 30202's window (12.8 ms, 2 grid samples, chosen by the windowing
+  consensus — pre-existing pipeline behavior) sits on the formation ramp:
+  flagged `ramp_transient` + thin-window note, H98y2=7.274 is reported with
+  the regime caveat rather than dropped.
+
+### Tests
+- `tests/test_confinement.py` (19): published-scaling golden fixture +
+  monotonicity + vectorisation + bad-coeff rejection, synthetic linear-ramp
+  tau_E (exact 100/3.9 kJ/MW median), both-W-conventions, ramp-transient
+  flag, structured blocked nulls (power_nbi / window / summary / wmhd),
+  no-extrapolation interp, summary loader (absent vs present `power_nbi`),
+  byte-deterministic writers, 2-sample plot path.
+- `tests/test_profile_compare.py`: authority pins v1.6 -> v1.7 incl.
+  confinement-field validation failures.
+
 ## 11.43.0 - Profile-level compare (A4), pressure-source audit, stall attribution, edge-q normalization fix
 
 ### Profile-level compare (`profile_compare.py`, authority v1.6)

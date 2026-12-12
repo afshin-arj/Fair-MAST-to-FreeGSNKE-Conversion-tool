@@ -1,5 +1,5 @@
 """A4 profile-level compare tests: metrics, archive extraction on a synthetic
-equilibrium, honesty statuses, authority v1.6 validation, bundle extraction."""
+equilibrium, honesty statuses, authority v1.7 validation, bundle extraction."""
 
 from __future__ import annotations
 
@@ -355,18 +355,26 @@ def test_troyon_limit_is_declared_g():
 
 
 # --------------------------------------------------------------------------
-# authority v1.6
+# authority v1.7 (confinement H-factor)
 # --------------------------------------------------------------------------
-def test_authority_v16_fields_and_validation(tmp_path):
+def test_authority_v17_fields_and_validation(tmp_path):
     import dataclasses
 
     base = EfitCompareAuthority()
-    assert base.authority_version == "1.6"
+    assert base.authority_version == "1.7"
     assert base.profile_compare_enabled is True
     assert base.thomson_channel_z_policy == "assume_midplane_z0_unverified"
     assert base.ffprime_mode == "shape_only"
     assert base.troyon_g == 3.5
     assert "bvac_rmag" in base.shape_scalars  # Troyon limit source B0
+    # v1.7: confinement inputs declared
+    assert base.confinement_enabled is True
+    assert base.ipb98y2_coeffs == (0.0562, 0.93, 0.15, -0.69, 0.41, 1.97, 0.19)
+    assert "1999" in base.ipb98y2_reference  # published scaling must be cited
+    assert base.confinement_ne_policy == "line_average_as_volume_average_proxy"
+    assert base.confinement_r0_policy == "lcfs_midplane_mean"
+    assert "rpsi100_in" in base.shape_scalars  # confinement R0 source
+    assert "rpsi100_out" in base.shape_scalars
     base.validate()
 
     with pytest.raises(EfitCompareError, match="thomson_channel_z_policy"):
@@ -379,17 +387,37 @@ def test_authority_v16_fields_and_validation(tmp_path):
     no_b0 = tuple(x for x in base.shape_scalars if x != "bvac_rmag")
     with pytest.raises(EfitCompareError, match="bvac_rmag"):
         dataclasses.replace(base, shape_scalars=no_b0).validate()
+    # v1.7: confinement requires its declared inputs
+    no_rpsi = tuple(x for x in base.shape_scalars if x not in ("rpsi100_in", "rpsi100_out"))
+    with pytest.raises(EfitCompareError, match="rpsi100"):
+        dataclasses.replace(base, shape_scalars=no_rpsi).validate()
+    no_wmhd = tuple(x for x in base.shape_scalars if x != "wmhd")
+    with pytest.raises(EfitCompareError, match="confinement inputs"):
+        dataclasses.replace(base, shape_scalars=no_wmhd).validate()
+    with pytest.raises(EfitCompareError, match="confinement_transient_dwdt_frac"):
+        dataclasses.replace(base, confinement_transient_dwdt_frac=0.0).validate()
+    with pytest.raises(EfitCompareError, match="ipb98y2_coeffs"):
+        dataclasses.replace(base, ipb98y2_coeffs=(0.0562, 0.93)).validate()
+    with pytest.raises(EfitCompareError, match="ipb98y2_reference"):
+        dataclasses.replace(base, ipb98y2_reference="  ").validate()
+    with pytest.raises(EfitCompareError, match="confinement_ne_policy"):
+        dataclasses.replace(base, confinement_ne_policy="central_density").validate()
+    with pytest.raises(EfitCompareError, match="confinement_r0_policy"):
+        dataclasses.replace(base, confinement_r0_policy="major_radius_grid").validate()
 
 
-def test_shipped_authority_json_is_v16():
+def test_shipped_authority_json_is_v17():
     path = Path(__file__).resolve().parents[1] / "configs" / "efit_compare_authority.json"
     auth = load_efit_compare_authority(path)
-    assert auth.authority_version == "1.6"
+    assert auth.authority_version == "1.7"
     obj = json.loads(path.read_text(encoding="utf-8"))
     assert obj["thomson_channel_z_policy"] == "assume_midplane_z0_unverified"
     assert obj["ffprime_mode"] == "shape_only"
     assert obj["troyon_g"] == 3.5
     assert "bvac_rmag" in obj["shape_scalars"]
+    assert obj["confinement_enabled"] is True
+    assert obj["ipb98y2_coeffs"] == [0.0562, 0.93, 0.15, -0.69, 0.41, 1.97, 0.19]
+    assert "rpsi100_in" in obj["shape_scalars"]
 
 
 # --------------------------------------------------------------------------

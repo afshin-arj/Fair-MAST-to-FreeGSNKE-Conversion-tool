@@ -41,7 +41,7 @@ class EfitCompareError(ValueError):
 @dataclass(frozen=True)
 class EfitCompareAuthority:
     authority_name: str = "efit_compare"
-    authority_version: str = "1.6"
+    authority_version: str = "1.7"
     source: str = "fairmast_level2_equilibrium"
     label: str = "FAIR-MAST EFIT++ archive (not efit-ai Fortran)"
     tokamark_reference: str = "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark"
@@ -76,6 +76,9 @@ class EfitCompareAuthority:
         "li",
         "wmhd",
         "bvac_rmag",
+        # v1.7: confinement R0 = LCFS midplane centre (rpsi100_in/out)
+        "rpsi100_in",
+        "rpsi100_out",
     )
     lcfs_vars: Tuple[str, ...] = ("lcfs_r", "lcfs_z")
     psi_var: str = "psi"
@@ -89,6 +92,16 @@ class EfitCompareAuthority:
     thomson_channel_z_policy: str = "assume_midplane_z0_unverified"
     ffprime_mode: str = "shape_only"
     troyon_g: float = 3.5
+    # v1.7: confinement H-factor (item 4) — tau_E + IPB98(y,2)
+    confinement_enabled: bool = True
+    ipb98y2_coeffs: Tuple[float, ...] = (0.0562, 0.93, 0.15, -0.69, 0.41, 1.97, 0.19)
+    confinement_transient_dwdt_frac: float = 0.5
+    ipb98y2_reference: str = (
+        "IPB98(y,2): ITER Physics Basis, Nucl. Fusion 39 (1999) 2175, Eq. (11)"
+    )
+    confinement_ne_policy: str = "line_average_as_volume_average_proxy"
+    confinement_w_policy: str = "thermal_primary_diamagnetic_reported"
+    confinement_r0_policy: str = "lcfs_midplane_mean"
     notes: str = (
         "ADR-002/v1.2. Prefer forward_replay scorecard when profile_trajectory is ok: "
         "measured PF + EFIT-fitted profiles → FreeGSNKE forward vs archive shapes. "
@@ -105,7 +118,16 @@ class EfitCompareAuthority:
         "Troyon g=3.5 declared, not fitted. "
         "v1.6: bvac_rmag (archive EFM_BVAC_RMAG) added to shape_scalars as the "
         "Troyon beta_N limit source B0 — it existed in the zarr but was never "
-        "declared, so the limit came out null."
+        "declared, so the limit came out null. "
+        "v1.7: confinement H-factor (item 4). tau_E = W/(P_ohm+P_nbi-dW/dt) on "
+        "the analysis window; H98y2 from the published IPB98(y,2) scaling with "
+        "declared coefficients (ipb98y2_coeffs) and citation (ipb98y2_reference). "
+        "P_nbi = summary/power_nbi (UDA ANB_TOT_SUM_POWER); shots without it get "
+        "a structured blocked_missing_aux_power null — P_aux is never invented. "
+        "ne policy: line-average as volume-average proxy; R0 = "
+        "(rpsi100_in+rpsi100_out)/2 (rpsi100_* added to shape_scalars); W "
+        "convention: thermal sum(p*dV) primary, archive wmhd (diamagnetic, "
+        "includes fast ions) reported alongside."
     )
 
     def validate(self) -> None:
@@ -173,6 +195,67 @@ class EfitCompareAuthority:
                 "shape_scalars must declare 'bvac_rmag' (archive EFM_BVAC_RMAG) "
                 "when profile compare is enabled — Troyon beta_N limit source B0"
             )
+        # v1.7: confinement H-factor inputs must be declared
+        if self.confinement_enabled:
+            need = (
+                "wmhd",
+                "bvac_rmag",
+                "minor_radius",
+                "magnetic_axis_r",
+                "magnetic_axis_z",
+                "x_point_r",
+                "x_point_z",
+            )
+            missing = [v for v in need if v not in self.shape_scalars]
+            if missing:
+                raise EfitCompareError(
+                    f"shape_scalars missing confinement inputs: {missing} (v1.7)"
+                )
+            if self.confinement_r0_policy == "lcfs_midplane_mean" and not (
+                "rpsi100_in" in self.shape_scalars
+                and "rpsi100_out" in self.shape_scalars
+            ):
+                raise EfitCompareError(
+                    "shape_scalars must declare 'rpsi100_in' and 'rpsi100_out' "
+                    "for confinement_r0_policy=lcfs_midplane_mean (v1.7)"
+                )
+        if len(self.ipb98y2_coeffs) != 7 or not all(
+            math.isfinite(float(c)) for c in self.ipb98y2_coeffs
+        ):
+            raise EfitCompareError(
+                "ipb98y2_coeffs must be 7 finite numbers (C, Ip, Bt, P, ne, R, eps)"
+            )
+        if not (math.isfinite(float(self.ipb98y2_coeffs[0])) and self.ipb98y2_coeffs[0] > 0):
+            raise EfitCompareError("ipb98y2_coeffs[0] (C) must be positive")
+        if not (
+            math.isfinite(self.confinement_transient_dwdt_frac)
+            and self.confinement_transient_dwdt_frac > 0.0
+        ):
+            raise EfitCompareError(
+                "confinement_transient_dwdt_frac must be a positive finite fraction"
+            )
+        if not str(self.ipb98y2_reference).strip():
+            raise EfitCompareError(
+                "ipb98y2_reference required (cite the published scaling)"
+            )
+        allowed_ne = {"line_average_as_volume_average_proxy"}
+        if self.confinement_ne_policy not in allowed_ne:
+            raise EfitCompareError(
+                f"unsupported confinement_ne_policy {self.confinement_ne_policy!r} "
+                f"(allowed: {sorted(allowed_ne)})"
+            )
+        allowed_w = {"thermal_primary_diamagnetic_reported"}
+        if self.confinement_w_policy not in allowed_w:
+            raise EfitCompareError(
+                f"unsupported confinement_w_policy {self.confinement_w_policy!r} "
+                f"(allowed: {sorted(allowed_w)})"
+            )
+        allowed_r0 = {"lcfs_midplane_mean", "magnetic_axis_r"}
+        if self.confinement_r0_policy not in allowed_r0:
+            raise EfitCompareError(
+                f"unsupported confinement_r0_policy {self.confinement_r0_policy!r} "
+                f"(allowed: {sorted(allowed_r0)})"
+            )
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -228,6 +311,41 @@ def load_efit_compare_authority(path: Path) -> EfitCompareAuthority:
         ),
         ffprime_mode=str(obj.get("ffprime_mode", "shape_only")),
         troyon_g=float(obj.get("troyon_g", 3.5) or 3.5),
+        confinement_enabled=bool(obj.get("confinement_enabled", True)),
+        confinement_transient_dwdt_frac=float(
+            obj.get("confinement_transient_dwdt_frac", 0.5) or 0.5
+        ),
+        ipb98y2_coeffs=tuple(
+            float(c)
+            for c in (
+                obj.get("ipb98y2_coeffs")
+                or EfitCompareAuthority().ipb98y2_coeffs
+            )
+        ),
+        ipb98y2_reference=str(
+            obj.get(
+                "ipb98y2_reference",
+                EfitCompareAuthority().ipb98y2_reference,
+            )
+        ),
+        confinement_ne_policy=str(
+            obj.get(
+                "confinement_ne_policy",
+                EfitCompareAuthority().confinement_ne_policy,
+            )
+        ),
+        confinement_w_policy=str(
+            obj.get(
+                "confinement_w_policy",
+                EfitCompareAuthority().confinement_w_policy,
+            )
+        ),
+        confinement_r0_policy=str(
+            obj.get(
+                "confinement_r0_policy",
+                EfitCompareAuthority().confinement_r0_policy,
+            )
+        ),
         notes=str(obj.get("notes", EfitCompareAuthority().notes)),
     )
     auth.validate()
@@ -266,6 +384,7 @@ class EfitCompareReport:
     physics_flags: Optional[Dict[str, Any]] = None
     profile_compare: Optional[Dict[str, Any]] = None
     stall_attribution: Optional[Dict[str, Any]] = None
+    confinement: Optional[Dict[str, Any]] = None
     warnings: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     fix_hint: str = ""
@@ -295,6 +414,22 @@ def _load_window_mid(run_dir: Path) -> Optional[float]:
         w = obj.get("window") or {}
         if "t_start" in w and "t_end" in w:
             return 0.5 * (float(w["t_start"]) + float(w["t_end"]))
+    return None
+
+
+def _load_window_bounds(run_dir: Path) -> Optional[Tuple[float, float]]:
+    """``(t_start, t_end)`` of the analysis window, or ``None`` (v1.7: confinement)."""
+    for rel in ("inputs/window.json", "01_summary/SUMMARY.json"):
+        p = Path(run_dir) / rel
+        if not p.exists():
+            continue
+        try:
+            obj = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for cand in (obj, obj.get("window") or {}):
+            if isinstance(cand, dict) and "t_start" in cand and "t_end" in cand:
+                return (float(cand["t_start"]), float(cand["t_end"]))
     return None
 
 
@@ -1076,6 +1211,52 @@ def run_efit_compare(
     except Exception as e:  # noqa: BLE001 — report-only, never fail the stage
         report.warnings.append(f"stall_attribution_failed:{type(e).__name__}:{e}")
 
+    # --- confinement H-factor (item 4): tau_E + IPB98(y,2) H98y2 -----------
+    # Report-only. Shots whose Level-2 summary has no power_nbi get a
+    # structured blocked_missing_aux_power null (P_aux is never invented).
+    try:
+        from .confinement import (
+            build_confinement,
+            compute_window_w_thermal,
+            load_summary_confinement,
+            write_confinement,
+            write_confinement_plots,
+        )
+
+        if bool(getattr(auth, "confinement_enabled", True)):
+            w_bounds = _load_window_bounds(run_dir)
+            summary_c = load_summary_confinement(cache_dir)
+            w_th = None
+            if w_bounds is not None and summary_c.get("ok"):
+                w_th = compute_window_w_thermal(
+                    ds=ds,
+                    times=times,
+                    scalar_cols=scalar_cols,
+                    window=w_bounds,
+                    lcfs_vars=auth.lcfs_vars,
+                )
+            conf = build_confinement(
+                shot=int(shot),
+                times=times,
+                scalar_cols=scalar_cols,
+                summary=summary_c,
+                window=w_bounds,
+                auth=auth,
+                w_thermal_J=w_th,
+            )
+            report.confinement = conf
+            for cpath in write_confinement(out, conf, shot=int(shot)):
+                report.files_written.append(_rel(run_dir, Path(cpath)))
+            if _HAS_MPL:
+                for ppath in write_confinement_plots(plots_dir, conf, shot=int(shot)):
+                    report.plots_written.append(_rel(run_dir, Path(ppath)))
+            if not conf.get("ok"):
+                report.warnings.append(
+                    f"confinement_status:{conf.get('status')}"
+                )
+    except Exception as e:  # noqa: BLE001 — report-only, never fail the stage
+        report.warnings.append(f"confinement_failed:{type(e).__name__}:{e}")
+
     if _HAS_MPL:
         # Shape timeseries (first few available)
         plot_vars = [c for c in scalar_cols if c != "time" and np.isfinite(scalar_cols[c]).sum() >= 2][:6]
@@ -1347,6 +1528,75 @@ def run_efit_compare(
         md_lines.append("- file: `stall_attribution.json`")
     else:
         md_lines.append("_unavailable (no forward replay)_")
+    md_lines += ["", "## Confinement (τ_E, IPB98(y,2))", ""]
+    cf_md = report.confinement
+    if cf_md:
+        status = cf_md.get("status")
+        reason = cf_md.get("reason")
+        md_lines.append(
+            f"- status: `{status}`" + (f" — {reason}" if reason else "")
+        )
+        if cf_md.get("ok"):
+            win = cf_md.get("window") or {}
+            md_lines.append(
+                f"- window: {win.get('t_start_s')}–{win.get('t_end_s')} s "
+                f"({win.get('n_window_samples')} samples, "
+                f"{win.get('n_valid_primary')} valid)"
+            )
+            pw = cf_md.get("power_medians_W") or {}
+            def _mw(v):
+                return "n/a" if v is None else f"{v / 1e6:.3f}"
+            md_lines.append(
+                f"- P_ohm / P_NBI / P_heat (median): {_mw(pw.get('p_ohm'))} / "
+                f"{_mw(pw.get('p_nbi'))} / {_mw(pw.get('p_heat'))} MW"
+            )
+            te = cf_md.get("tau_e_s") or {}
+            def _ms(v):
+                return "n/a" if v is None else f"{v * 1e3:.2f}"
+            md_lines.append(
+                f"- τ_E (median): thermal {_ms(te.get('thermal_median'))} ms; "
+                f"diamagnetic {_ms(te.get('diamagnetic_median'))} ms "
+                f"(primary: {cf_md.get('w_convention_primary')})"
+            )
+            if cf_md.get("regime_flag") not in (None, "ok"):
+                md_lines.append(
+                    f"- ⚠ regime: `{cf_md.get('regime_flag')}` — see notes "
+                    "(stationary-scaling regime does not apply)"
+                )
+            ipb = cf_md.get("ipb98y2") or {}
+
+            def _h(v):
+                return "n/a" if v is None else f"{v:.3f}"
+            md_lines.append(
+                f"- IPB98(y,2) τ_E98 (median): {_ms(ipb.get('tau_e98_median_s'))} ms "
+                f"→ **H98y2 = {_h(ipb.get('h98y2'))}**"
+                + (
+                    f" (diamagnetic basis: {_h(ipb.get('h98y2_diamagnetic'))})"
+                    if ipb.get("h98y2_diamagnetic") is not None
+                    else ""
+                )
+            )
+            inp = cf_md.get("inputs_medians") or {}
+
+            def _f(v, nd=4):
+                return "n/a" if v is None else f"{v:.{nd}f}"
+            md_lines.append(
+                "− scaling inputs (window medians): "
+                f"Ip={_f(inp.get('ip_MA'), 3)} MA, Bt={_f(inp.get('bt_T'), 3)} T, "
+                f"ne={_f(inp.get('ne_1e19_m3'), 3)}×10^19 m^-3, "
+                f"R0={_f(inp.get('R0_m'), 3)} m, a={_f(inp.get('a_m'), 3)} m, "
+                f"ε={_f(inp.get('eps'), 4)}"
+            )
+        pol = cf_md.get("policies") or {}
+        md_lines.append(
+            f"- policies: ne={pol.get('ne')}; R0={pol.get('r0_actual') or pol.get('r0')}; "
+            f"W={pol.get('w')}; aggregation={pol.get('aggregation')}"
+        )
+        for n in cf_md.get("notes") or []:
+            md_lines.append(f"- _{n}_")
+        md_lines.append("- file: `confinement.json` / `confinement.csv`")
+    else:
+        md_lines.append("_unavailable (confinement block not built)_")
     md_lines += [
         "",
         "## Files",
@@ -1358,8 +1608,10 @@ def run_efit_compare(
         "- `efit_psi.npz` (when available)",
         "- `profile_compare.json` / `profile_compare.csv` (A4, when built)",
         "- `stall_attribution.json` (when a forward replay exists)",
+        "- `confinement.json` / `confinement.csv` (H-factor, when built)",
         "- `plots/` (incl. `profiles_compare.png`, `pressure_audit.png`, "
-        "`li_beta_n.png`, `freegsnke_efit_side_by_side.gif` when written)",
+        "`li_beta_n.png`, `tau_e_trace.png`, "
+        "`freegsnke_efit_side_by_side.gif` when written)",
         "",
         "## Honesty",
         "",

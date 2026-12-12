@@ -1,6 +1,6 @@
 {
   "authority_name": "efit_compare",
-  "authority_version": "1.6",
+  "authority_version": "1.7",
   "source": "fairmast_level2_equilibrium",
   "label": "FAIR-MAST EFIT++ archive (not efit-ai Fortran)",
   "tokamark_reference": "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark",
@@ -31,7 +31,9 @@
     "beta_pol",
     "li",
     "wmhd",
-    "bvac_rmag"
+    "bvac_rmag",
+    "rpsi100_in",
+    "rpsi100_out"
   ],
   "lcfs_vars": ["lcfs_r", "lcfs_z"],
   "psi_var": "psi",
@@ -44,5 +46,12 @@
   "thomson_channel_z_policy": "assume_midplane_z0_unverified",
   "ffprime_mode": "shape_only",
   "troyon_g": 3.5,
-  "notes": "ADR-002/v1.2. Primary scorecard prefers forward_replay when ADR-004 profile_trajectory is ok: measured PF (pf_active/coil_map) + EFIT-fitted trajectory profiles (basis declared in profile_trajectory — default Lao85_np1, the magnetics-only EFIT++ np=nF=1 basis) → FreeGSNKE forward GS, scored vs archived EFIT++ shapes (Pentland zeta/eta included). Falls back to reconstruction_vs_archive if forward_replay soft-skips. Not a live EFIT++ / efit-ai solve. v1.4: extract q_axis (archive q0) and beta_tor_normal (ITER beta_N = 100*beta_tor*a*B0/Ip); beta_normal was a name mismatch — the zarr never carries it (declared in missing_vars). v1.5: profile-level compare (q/p/p'/FF' FG vs archive at t_efit), Thomson p_e pressure-source audit, li-beta_N diagram. q is EFM_Q(R) on the z=0 chord (mapped to psiN via psi(R,0) between psi=psi_b crossings, both branches kept); pprime/ffprime are psiN-native. FF' shape-only (archive units attr truncated). Thomson channel Z not published — Z=0 assumed (unverified). Archive carries no sigma arrays — deltas have no error bars. Troyon g=3.5 declared, not fitted. v1.6: bvac_rmag (archive EFM_BVAC_RMAG) added to shape_scalars as the Troyon beta_N limit source B0 — it existed in the zarr but was never declared, so the limit came out null."
+  "confinement_enabled": true,
+  "confinement_transient_dwdt_frac": 0.5,
+  "ipb98y2_coeffs": [0.0562, 0.93, 0.15, -0.69, 0.41, 1.97, 0.19],
+  "ipb98y2_reference": "IPB98(y,2): ITER Physics Basis, Nucl. Fusion 39 (1999) 2175, Eq. (11)",
+  "confinement_ne_policy": "line_average_as_volume_average_proxy",
+  "confinement_w_policy": "thermal_primary_diamagnetic_reported",
+  "confinement_r0_policy": "lcfs_midplane_mean",
+  "notes": "ADR-002/v1.2. Primary scorecard prefers forward_replay when ADR-004 profile_trajectory is ok: measured PF (pf_active/coil_map) + EFIT-fitted trajectory profiles (basis declared in profile_trajectory — default Lao85_np1, the magnetics-only EFIT++ np=nF=1 basis) → FreeGSNKE forward GS, scored vs archived EFIT++ shapes (Pentland zeta/eta included). Falls back to reconstruction_vs_archive if forward_replay soft-skips. Not a live EFIT++ / efit-ai solve. v1.4: extract q_axis (archive q0) and beta_tor_normal (ITER beta_N = 100*beta_tor*a*B0/Ip); beta_normal was a name mismatch — the zarr never carries it (declared in missing_vars). v1.5: profile-level compare (q/p/p'/FF' FG vs archive at t_efit), Thomson p_e pressure-source audit, li-beta_N diagram. q is EFM_Q(R) on the z=0 chord (mapped to psiN via psi(R,0) between psi=psi_b crossings, both branches kept); pprime/ffprime are psiN-native. FF' shape-only (archive units attr truncated). Thomson channel Z not published — Z=0 assumed (unverified). Archive carries no sigma arrays — deltas have no error bars. Troyon g=3.5 declared, not fitted. v1.6: bvac_rmag (archive EFM_BVAC_RMAG) added to shape_scalars as the Troyon beta_N limit source B0 — it existed in the zarr but was never declared, so the limit came out null. v1.7: confinement H-factor (item 4). tau_E = W/(P_ohm+P_nbi-dW/dt) on the analysis window; H98y2 from the published IPB98(y,2) scaling with declared coefficients (ipb98y2_coeffs) and citation (ipb98y2_reference). P_nbi = summary/power_nbi (UDA ANB_TOT_SUM_POWER); shots without it get a structured blocked_missing_aux_power null — P_aux is never invented. ne policy: line-average as volume-average proxy; R0 = (rpsi100_in+rpsi100_out)/2 (rpsi100_* added to shape_scalars); W convention: thermal sum(p*dV) primary, archive wmhd (diamagnetic, includes fast ions) reported alongside."
 }
