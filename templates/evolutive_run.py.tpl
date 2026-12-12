@@ -491,10 +491,18 @@ def main() -> None:
         n_passive = 0
     if n_passive == 0:
         print(
-            "[WARN] n_passive=0: classic MAST has no cited resistivity yet "
-            "(ADR-005). FreeGSNKE example05-class stability is NOT expected; "
-            "early soft-stop (axis_drift / Ip collapse) is honest success - "
-            "do not invent rho.",
+            "[WARN] n_passive=0: no cited passives loaded (passive_resistivity "
+            "not cited, or machine_authority not rebuilt — see "
+            "configs/passive_resistivity.json + machine_sync). FreeGSNKE "
+            "example05-class stability is NOT expected; early soft-stop "
+            "(axis_drift / Ip collapse) is honest success - do not invent rho.",
+            flush=True,
+        )
+    else:
+        print(
+            f"[INFO] n_passive={n_passive}: cited passives loaded from "
+            "machine_authority/passive_coils.pickle (ADR-005; Phase 3 "
+            "with/without-passives A/B pending)",
             flush=True,
         )
     machine_order = _control_coil_names(tokamak)
@@ -651,7 +659,7 @@ def main() -> None:
 
     stepping.initialize_from_ICs(eq, profiles)
 
-    # IC magnetic axis for axis-drift soft-stop (Alfvén-unstable / no passives).
+    # IC magnetic axis for axis-drift soft-stop (guard; cited passives are new — Phase 3 A/B pending).
     r_axis0 = float("nan")
     z_axis0 = float("nan")
     try:
@@ -900,7 +908,7 @@ def main() -> None:
                         flush=True,
                     )
 
-        # Soft-stop: magnetic axis drifted too far (no-passive Alfvén instability).
+        # Soft-stop: magnetic axis drifted too far (axis-drift guard — not a diagnosis).
         if (
             early_stop is None
             and abort_axis_drift_m is not None
@@ -927,7 +935,7 @@ def main() -> None:
                     f"{abort_axis_drift_m} m at step {step} t={t_abs:.6f} "
                     f"(R,Z)=({Raxis:.4f},{Zaxis:.4f}) vs IC "
                     f"({r_axis0:.4f},{z_axis0:.4f}) — stopping before hung "
-                    f"nlstepper (no passives / Alfvén-unstable); partial history retained",
+                    f"nlstepper (axis-drift guard; n_passive={int(n_passive)}); partial history retained",
                     flush=True,
                 )
 
@@ -1093,9 +1101,16 @@ def main() -> None:
                 if clamp_ip
                 else "Ip free under circuit mutuals (clamp_ip_to_measured=false)"
             ),
-            "Passives empty until configs/passive_resistivity.json has cited resistivity "
-            "(Alfven-unstable risk; n_passive=0 -> example05-class stability not expected; "
-            "early soft-stop is honest success)",
+            (
+                f"Cited passives loaded: n_passive={int(n_passive)} from "
+                "machine_authority/passive_coils.pickle (ADR-005 authority cited; "
+                "Phase 3 with/without-passives A/B pending — stability under "
+                "passives not yet validated)"
+                if int(n_passive) > 0
+                else "Passives empty: passive_resistivity not cited or machine not "
+                "rebuilt (Alfven-unstable risk; n_passive=0 -> example05-class "
+                "stability not expected; early soft-stop is honest success)"
+            ),
         ],
     }
     if lao_monotone_disclosed:
@@ -1114,7 +1129,12 @@ def main() -> None:
             meta["limitations"].append(
                 f"early_stop=axis_drift: magnetic axis drifted beyond "
                 f"abort_when_axis_drift_m (see early_stop_detail); remaining steps not run. "
-                f"Common with n_passive=0 — not an Ip-collapse claim."
+                + (
+                    "Common with n_passive=0 — not an Ip-collapse claim."
+                    if int(n_passive) == 0
+                    else f"n_passive={int(n_passive)} — axis-drift guard, not an "
+                    "Ip-collapse claim (cited passives Phase 3 A/B pending)."
+                )
             )
         elif early_stop == "ip_below_measured_frac":
             meta["limitations"].append(

@@ -1,6 +1,6 @@
 # Fair-MAST → FreeGSNKE — User Manual
 
-**Version:** 11.44.0  
+**Version:** 11.45.0  
 **Audience:** fusion researchers, data engineers, and reviewers who need a shot-only, authority-bound path from classic MAST Level-2 data to FreeGSNKE reconstructions  
 **North star:** enter a MAST shot number; everything else is automatic  
 
@@ -129,8 +129,8 @@ mast-freegsnke preview --shot 30201 --config configs/default.json
 
 Prints a stage-by-stage forecast — `RUN` / `AFTER_DOWNLOAD` / `SOFT_SKIP` / `BLOCKED` / `OFF` —
 derived only from declared authorities, the local cache, and the shot catalogue (no network, no
-solve): which stages will run, which soft-skip (ADR-006 GSFit, A5 uncertainty, evolutive
-passives), which would block on an uncited authority, plus the programme-screen advisories
+solve): which stages will run, which soft-skip (ADR-006 GSFit, A5 uncertainty), which would
+block on an uncited authority, plus the programme-screen advisories
 (commissioning / 0-file / RMP rows) for the shot.
 
 ---
@@ -274,7 +274,7 @@ Authorities are the scientific “constitution” of a run. Defaults live under 
 | `circuit_dynamics_authority.json` | Circuit dynamics / RI terms |
 | `coil_limits_authority.json` | Coil current/voltage limits for planner |
 | `plasma_scalars_authority.json` | Plasma scalar targets |
-| `passive_resistivity.json` | Cited ρ for Path B5 (awaiting until cited) |
+| `passive_resistivity.json` | Cited ρ for Path B5 (**cited v1.3** — 16 stems / 126 segments; evolutive only) |
 | `conductor_drive_authority.json` | Static forward drive with Level-2 `pf_passive` conductor currents (B5-static; no ρ) |
 | `efit_compare_authority.json` | Archive compare gates |
 | `gsfit_authority.json` | GSFit peer gates (ADR-006) |
@@ -302,7 +302,7 @@ Three FreeGSNKE modes answer different questions. Do not conflate their LCFS or 
 |------|-----------------|----------------------|
 | **Inverse** | Static GS; declared shape targets | Shape gate ≠ FreeGSNKE GS numerical stop |
 | **Forward** | Dump-current t0 + measured PF currents in window | Live LCFS; **not** Inverse / archive EFIT DN peer (`not_inverse_dn_peer`) |
-| **Evolutive** | Inverse IC + mapped voltages via nlstepper | Live LCFS; soft-stop (e.g. axis drift) is **honest** under `n_passive=0` |
+| **Evolutive** | Inverse IC + mapped voltages via nlstepper, plus cited passives (`n_passive=126` since v11.45.0) | Live LCFS; soft-stops (e.g. axis drift) are guards — stability under passives **not yet validated** (Phase 3 A/B) |
 
 ### What you may publish
 
@@ -310,14 +310,14 @@ Three FreeGSNKE modes answer different questions. Do not conflate their LCFS or 
 |---------|----------------|--------|
 | **Inverse** | Static GS fit to declared shape/isoflux targets (read shape gate separately from GS stop) | Automatic DN success if `status=converged` only |
 | **Forward** | Measured-PF / Ip static Grad–Shafranov plant check (seeded from Inverse ψ/profiles) | Inverse DN peer / archive EFIT DN reconstruction |
-| **Evolutive** | Active-only voltage-driven probe; under default clamp, prefer Raxis drift / early_stop / `n_passive` | Validated MAST vessel-eddy / Ip dynamics until ADR-005 ρ + unclamped campaign |
+| **Evolutive** | Voltage-driven probe with cited-ρ passives (`n_passive=126`); under default clamp, prefer Raxis drift / early_stop / `n_passive` | Validated MAST vessel-eddy / Ip dynamics until the Phase 3 passives A/B + unclamped campaign |
 | **EFIT archive** | FreeGSNKE vs FAIR-MAST Level-2 EFIT++ archive (ADR-002 labels) | Live EFIT++ / Py-EFIT / efit-ai run |
 
-**Why evolutive may soft-stop early:** without cited vessel passives, the active-only circuit model cannot capture eddy-current screening. Soft-stop + loud notes are correct science communication, not a mapping bug.
+**Why evolutive may soft-stop early:** soft-stops stay **on by design** even with cited passives loaded (v11.45.0) — vessel-eddy stability is exactly what the Phase 3 with/without-passives A/B must demonstrate before any soft-stop is relaxed. Soft-stop + loud notes are correct science communication, not a mapping bug. (Pre-v11.45 runs with `n_passive=0` had the additional active-only limitation: no eddy-current screening at all.)
 
 **Primary Evolutive KPIs (default clamp path):** `clamp_tautology`, `n_passive`, `early_stop`, Raxis drift — **not** Ip RMS (near-zero residual is expected by construction when `clamp_ip_to_measured=true`).
 
-**Unclamped Ip campaign (opt-in):** set `clamp_ip_to_measured=false` in `configs/evolutive_authority.json` (or a dedicated campaign snapshot). SUMMARY/UI label `ip_free_evolution`. Soft-stops (`abort_when_ip_below_measured_frac`, axis drift) remain. Score Ip vs `ip.csv` only in this mode. **Do not** make unclamped the happy-path default until Path B5 passives show longer stable runs.
+**Unclamped Ip campaign (opt-in):** set `clamp_ip_to_measured=false` in `configs/evolutive_authority.json` (or a dedicated campaign snapshot). SUMMARY/UI label `ip_free_evolution`. Soft-stops (`abort_when_ip_below_measured_frac`, axis drift) remain. Score Ip vs `ip.csv` only in this mode. **Do not** make unclamped the happy-path default until the Phase 3 passives A/B shows longer stable runs.
 
 **Shape gate vs solver stop:** Inverse may report shape residuals separately from FreeGSNKE’s internal GS convergence. Read both in the summary/science audit.
 
@@ -329,7 +329,7 @@ Three FreeGSNKE modes answer different questions. Do not conflate their LCFS or 
 
 ### Planner (ADR-004)
 
-When `execute_planner: true`, a Phase 2b **Python** GSPulse-method planner writes `07_planner/` (isoflux / Picard / ψ_bry style methods — **no MATLAB**). Passives remain blocked until Path B5 resistivity is cited; planner status stays YELLOW on that axis.
+When `execute_planner: true`, a Phase 2b **Python** GSPulse-method planner writes `07_planner/` (isoflux / Picard / ψ_bry style methods — **no MATLAB**). Planner passives are **excluded by design**: the voltage QP is active-circuit only and static planner solves build without machine passives (cited-ρ passives evolve in the evolutive — ADR-005 decision 11). The voltage model therefore remains an active-only `RI + L dI/dt` vs terminal-V comparison (declared `voltage_model_gap`), and planner status stays YELLOW on that axis.
 
 ### Voltage map
 
@@ -430,25 +430,38 @@ machinery to reproduce the Pentland et al. conductor setup ships complete:
   degenerate zero-area parallelograms) get the documented converter fallback
   (height perpendicular to width, this converter's 0°/90° default); the count is
   recorded in the stage report.
-- **Quarantine:** the artifact lives only under `inputs/` — inverse / evolutive /
-  planner keep loading `machine_authority/passive_coils.pickle` (empty). Out-of-range
+- **Quarantine:** the artifact lives only under `inputs/` — static consumers
+  (inverse, forward replay, planner) never load it implicitly (ADR-005
+  decision 11), and the evolutive never mentions it. Out-of-range
   time or non-finite current at the query time is a blocking error (never
   extrapolated). Resolve-time integrity checks reject a pickle without the NaN /
   `static_only` markers or a CSV whose columns do not match the pickle order.
 
-### Dynamic passives still need cited ρ (ADR-005)
+### Dynamic passives: cited ρ (ADR-005 Phase 2, v11.45.0)
 
-Evolutive eddy dynamics / time-dependent vessel response still require ρ (Ω·m):
-Classic MAST Level-2 `pf_passive` publishes parallelogram geometry for vessel structures but **does not** publish resistivity. FreeGSNKE `passive_coils.pickle` requires ρ (Ω·m).
+`configs/passive_resistivity.json` is **`cited` (v1.3)**: all 16 `pf_passive`
+stems / 126 segments carry bulk-material ρ + source (steel ρ(20 °C) = 7.17e-7
+Ω·m from NBS Report 9869 on AISI 304; Inconel ρ(21 °C) = 1.25e-6 Ω·m from the
+Special Metals INCONEL 718 datasheet), with the material crosswalk (RSI 2001 +
+Berkery 2021), both ρ(T) tables, and the declared temperature policy recorded
+in the authority. `machine_authority/passive_coils.pickle` is rebuilt with all
+126 elements, so the evolutive reports `n_passive = 126`.
 
-Per ADR-005:
+Per ADR-005 (still binding):
 
 1. Do **not** invent classic-MAST ρ.
 2. Do **not** copy MAST-U / FUSE / FreeGSNKE MAST-U passives onto classic MAST.
-3. Populate `configs/passive_resistivity.json` only with published values and a `source` citation.
-4. Until then: empty passives, certify warning `passive_resistivity_awaiting_authority`, planner notes exclusion, evolutive soft-stop stays loud.
+3. Populate `configs/passive_resistivity.json` only with published values and a
+   `source` citation (done — v1.3; edits must keep ρ > 0 + source per
+   component or the loader fails fast).
+4. **Static solves build without passives** (zero-current conductors add no
+   field): passive currents in a static context come only from the explicit
+   `conductor_drive` artifact; ρ dynamics belong to the evolutive (ADR-005
+   decision 11).
 
-Literature that documents **method** (VALEN / CREATE-L eddy models) is not a paste-ready ρ table. See `docs/adr/005-classic-mast-passive-resistivity.md`.
+Literature that documents **method** (VALEN / CREATE-L eddy models) is not a
+paste-ready ρ table — the form-2 segment-R_eff route stays partial (3/18
+published). See `docs/adr/005-classic-mast-passive-resistivity.md`.
 
 ---
 
@@ -542,7 +555,7 @@ Change authorities by editing the referenced JSON paths — do not embed silent 
 | Doctor fails on FreeGSNKE | Missing / wrong Python | Rebuild `.venv-freegsnke` with 3.11; set `freegsnke_python` |
 | Download timeouts | Network / s5cmd | Run `python scripts/ensure_s5cmd.py`; check `s3_endpoint_url` |
 | Blocking “missing authority” | Required JSON / machine dir absent | Follow error hint; validate with `*-validate` commands |
-| Empty passives / soft-stop | Path B5 awaiting ρ | Expected until ADR-005 citation; do not invent |
+| `n_passive=0` / early soft-stop | Passives not wired (ρ is cited since v1.3) | Rebuild `machine_authority` (`machine-rebuild` or pipeline sync); check `passive_resistivity` status — do not invent |
 | GSFit skipped | ADR-006 awaiting calib/Green’s | Expected; inspect `08_gsfit/` notes |
 | Unsuitable shot exit | Suitability gate | Read message; choose another shot or relax only with science justification |
 | Cache confusion | Stale `data_cache` | Delete `data_cache/shot_<N>/` for a clean re-sync |

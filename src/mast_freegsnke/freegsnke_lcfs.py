@@ -487,9 +487,11 @@ if not isinstance(dump, dict):
     raise SystemExit("dump_not_dict")
 ea = dump.get("execution_authority_bundle") or {{}}
 grid = ea.get("grid") or {{}}
+# Static re-solve for LCFS extraction drives no passive currents; cited-ρ
+# passives evolve only in the evolutive (ADR-005 Phase 3).
 tokamak = build_machine.tokamak(
     active_coils_path=str(MACHINE / "active_coils.pickle"),
-    passive_coils_path=str(MACHINE / "passive_coils.pickle"),
+    passive_coils_path=None,
     limiter_path=str(MACHINE / "limiter.pickle"),
     wall_path=str(MACHINE / "wall.pickle"),
 )

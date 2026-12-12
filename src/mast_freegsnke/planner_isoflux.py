@@ -44,9 +44,20 @@ class IsofluxSensors:
 def _tokamak_from_machine(machine_dir: Path, *, passive_coils_path: Optional[Path] = None):
     """Build the tokamak from machine_authority pickles.
 
+    Static planner solves (isoflux Green's / Picard forward GS) drive **no
+    passive currents**: by default the machine is built WITHOUT the passive
+    structures pickle. Zero-current passives would contribute no field, but
+    they cost a full R/M build (133 vs 7 coils) plus ~19x the vacuum-field
+    work per GS residual — with identical physics. The cited ρ in
+    ``machine_authority/passive_coils.pickle`` is consumed by the EVOLUTIVE
+    circuit dynamics (ADR-005 Phase 3); static passive currents remain the
+    explicit ``conductor_drive`` opt-in (ADR-005 decisions 7-9).
+
     ``passive_coils_path`` overrides ONLY the passive pickle — used by the
     forward replay's static conductor drive (inputs/conductor_drive/). Callers
     that pass it must have verified the artifact (resolve_conductor_drive).
+    ``None`` means no passives (machine passive pickles are never loaded
+    implicitly here).
     """
     machine_dir = Path(machine_dir)
     try:
@@ -56,14 +67,9 @@ def _tokamak_from_machine(machine_dir: Path, *, passive_coils_path: Optional[Pat
             "freegsnke not importable for isoflux Green's — run with FreeGSNKE env "
             f"or soft-skip isoflux. Import error: {type(e).__name__}: {e}"
         ) from e
-    passive = (
-        Path(passive_coils_path)
-        if passive_coils_path is not None
-        else machine_dir / "passive_coils.pickle"
-    )
     return build_machine.tokamak(
         active_coils_path=str(machine_dir / "active_coils.pickle"),
-        passive_coils_path=str(passive),
+        passive_coils_path=str(passive_coils_path) if passive_coils_path is not None else None,
         limiter_path=str(machine_dir / "limiter.pickle"),
         wall_path=str(machine_dir / "wall.pickle"),
     )

@@ -31,7 +31,7 @@ Explain why `SHOTS/<N>/` failed or is incomplete, and give the smallest fix path
 
 ## Common honest physics (not bugs)
 
-- Evolutive `early_stop=axis_drift` with `n_passive=0`: expected until ADR-005 citation — skill `passive-resistivity-path-b5`; do **not** invent ρ
+- Evolutive `early_stop=axis_drift` with `n_passive=0`: ρ is cited since passive_resistivity v1.3 (126 expected) — so `n_passive=0` means the machine rebuild did not wire passives (check `machine_authority/passive_coils.pickle` + `machine_sync`); skill `passive-resistivity-path-b5`; do **not** invent ρ
 - Planner Solenoid same-sign ΔV / P4/P5 after voltage_map v2.2: active-only model gap vs terminal V
 
 ## Diagnosis format

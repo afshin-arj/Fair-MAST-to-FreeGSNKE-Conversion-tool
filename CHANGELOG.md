@@ -1,3 +1,102 @@
+## 11.45.0 - ADR-005 Phase 2 shipped: cited passive resistivity (authority v1.3, 126 passives) + static-solve scope
+
+### The upgrade: Path B5 closes with form-1 citations (no invented ρ)
+`configs/passive_resistivity.json` **v1.2 awaiting_authority -> v1.3 cited**:
+all **16 `pf_passive` stems / 126 segments** covered explicitly (no `default`/`*`
+key — a future new stem is skipped visibly into
+`geometry_components_skipped_no_rho`, never silently driven). Every component
+carries `resistivity_ohm_m` > 0, a `source` citation, `material`,
+`structure`, `assignment` (`cited` | `interpreted`) and `rho_T_ref_C`.
+
+**ρ(T) citations (form 1, bulk material ρ):**
+- **Steel (15 stems, 116 segments):** D. R. Flynn, *NBS Report 9869* (1968),
+  AISI Type 304, ρ(20 °C) = **7.17e-7 Ω·m** (±0.5 %); full −20…+150 °C table
+  ships in `materials.stainless_steel_304.rho_T_table`.
+- **Inconel (centre tube, 10 segments):** Special Metals *INCONEL Alloy 718*
+  datasheet Table 5: 753 Ω·circ mil/ft at 70 °F = **1.25e-6 Ω·m** (×1.6624e-9
+  conversion recorded); 70…1200 °F table ships.
+
+**Material crosswalk (documented, cited — never a silent name match):**
+- Cited from Edlington, Martin & Pinfold, *Rev. Sci. Instrum.* **72, 421
+  (2001)**, DOI 10.1063/1.1309009: vessel cylinder ("4.4-m-high stainless
+  steel cylinder", matches r=2.010 m geometry), end plates, PF coil cans
+  ("stainless steel cans"), P2 support plates, and the **Inconel centre tube**.
+- Interpreted from Berkery et al., *PPFC* **63, 055014 (2021)**, DOI
+  10.1088/1361-6587/abf230 — "Only stainless steel and Inconel components are
+  shown" — for `endcrown_l/u`, `mid`, `ring`, `rodgr`, `botcol`, `topcol`,
+  `p2larm/p2uarm` (not the centre tube ⇒ steel); the **1.74× residual
+  uncertainty** (were it Inconel) is declared per stem, never applied.
+- Grade caveats declared: MAST centre-tube grade unpublished (718 with
+  sensitivity: aged −3.8 %, 625 +3 %, 600 −20 %); machine steel grade
+  unpublished (NBS measured AISI 304 — declared substitution).
+
+**Temperature policy (in-range, no extrapolation):** applied ρ at 20 °C
+(steel) / 21 °C (Inconel); the machine design point **200 °C** (RSI 2001:
+"bakable to 200 °C … continuous operation at this temperature") is cited but
+**not applied** — per-shot wall temperature is unpublished and the NBS table
+ends at 150 °C. Sensitivity declared: steel **+14.2 %** at 150 °C, Inconel
+**+2.5 %** at 204 °C; both ρ(T) tables ship so a future authority version can
+apply a cited operating temperature without new literature.
+
+**Cross-check vs the published geometric model:** ρ=1.25e-6 on the FAIR-MAST
+centre-tube wall (7 mm @ r=0.1735 m) gives R = 1.95e-4 Ω per 1.0 m poloidal
+section vs Berkery's published geometric-model R(VS1U, centre-stack casing)
+= **1.90e-4 Ω (2.5 %)**; implied section height 1.02 m. Section boundaries
+are unpublished, so this validates magnitude, not digits (ρ/geometry are
+degenerate without them). Model-form limit declared: bulk ρ + geometry
+excludes inter-structure joint/contact resistance (Berkery: connections
+"modelled, but not precisely known").
+
+### Machine rebuild + evolutive unblocked
+- **CLI gap fixed:** `machine-rebuild` now loads the authority and passes
+  `passive_resistivity_components` exactly like the pipeline stage (it
+  previously rebuilt without wiring cited ρ).
+- Rebuild reason `passive_resistivity_cited_but_passive_coils_empty` fired;
+  `machine_authority/passive_coils.pickle` now holds **126 elements** (ρ
+  histogram: 116 steel + 10 Inconel; 0 skipped; provenance records both
+  lists). FreeGSNKE `build_machine.tokamak` builds the 133-coil machine with
+  R/M matrices (13.7 s build).
+- **Phase 2 exit criteria all MET** (roadmap `phase: 3`,
+  `blocked_until: null`): components keyed + status cited + non-empty pickle
+  + evolutive `n_passive` = 126 (> 0). Phase 3 (A/B evolutive with vs
+  without passives) is the next science step — deliberately not a ship gate.
+
+### ADR-005 decision 11: static-solve scope (root cause found by the smoke test)
+The planner isoflux/Picard bridge test timed out (600 s) after the rebuild:
+the production machine pickle is now loaded by **every** tokamak build, and
+126 zero-current passives cost a full 133-coil R/M build (~14 s, twice) plus
+~19× the vacuum-field work per GS residual — for **identical physics**
+(zero-current conductors contribute no field). Resolution, documented in
+ADR-005 decision 11:
+- **Dynamic (keeps cited passives):** `evolutive_run.py.tpl` — the only
+  consumer the ρ authority exists for; reports `n_passive`.
+- **Static (builds `passive_coils_path=None`):** inverse solve, forward
+  replay ± conductor drive, planner isoflux/Picard, circuit-dynamics extract,
+  LCFS static re-solve. Static passive currents remain exactly one binding
+  path: the `conductor_drive` artifact (decisions 7–9). Static scorecards stay
+  byte-comparable to the validated pre-citation baselines.
+- The stale `CircuitDynamics` note ("passives excluded while
+  passive_resistivity awaiting_authority") is replaced by the active-block
+  rationale.
+
+### ADR-005 + docs
+- Status/citation-hunt table updated (three WON rows: RSI 2001 crosswalk,
+  NBS 9869 steel ρ, Special Metals 718 ρ); full crosswalk table + findings
+  2026-12-12 section; roadmap: Phase 2 **shipped**, Phase 3 available;
+  decision 11 added; decision 10 reworded as historical.
+
+### Validate
+- `tests/test_v114_hardening.py`: `test_passive_resistivity_awaiting` →
+  `test_passive_resistivity_cited` (status, 16-stem exact coverage, ρ values,
+  ρ(T) tables, temperature policy, status line) + new
+  `test_passive_build_covers_all_pf_passive_stems` (real shot cache: 126/126
+  built, 0 skipped, all sourced, 10 Inconel).
+- New `tests/test_passive_scope_1145.py` (3): fake-freegsnke builder default
+  = no passives + conductor-drive override honored; active-block extract
+  (None build, no stale awaiting note); static sources exclude the machine
+  pickle while the evolutive keeps it.
+- Full suite: **708 passed, 1 skipped**. Version **11.45.0**.
+
 ## 11.44.0 - Confinement H-factor: tau_E + IPB98(y,2) H98y2 (authority v1.7)
 
 ### FAIR-MAST search: the 11.43.0 block is lifted

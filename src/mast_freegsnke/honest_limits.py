@@ -20,7 +20,7 @@ PF_ACTIVE_FINGERPRINT_SUFFIXES: Tuple[str, ...] = ("_r", "_z", "_width", "_heigh
 
 DEFAULT_HONEST_LIMITS: Tuple[str, ...] = (
     "Limiter/wall = FAIR-MAST wall.zarr EFIT limiter != surveyed CAD vessel",
-    "No FreeGSNKE passives: pf_passive geometry exists but resistivity is unpublished",
+    "Passives: cited rho (configs/passive_resistivity.json v1.3) wires the evolutive only; static solves exclude passives (ADR-005 decision 11)",
     "P3/P6: no usable measured FAIR-MAST PF voltage in public L1/L2 (see configs/l1_voltage_inventory_30201.json); evolutive uses I*R only",
     "Active-coil resistivity = FreeGSNKE copper default 1.55e-08 (declared material constant)",
 )
@@ -210,15 +210,15 @@ def optional_group_audit_line(shot_cache: Optional[Path], group: str = "pf_passi
     if shot_cache is None:
         return (
             f"[INFO] optional group {group}: not checked yet "
-            "(downloaded best-effort for audit; FreeGSNKE passives still need resistivity authority)"
+            "(downloaded best-effort for audit + passive geometry source)"
         )
     z = Path(shot_cache) / f"{group}.zarr"
     if z.is_dir() and any(p.is_file() for p in z.rglob("*")):
         return (
             f"[INFO] optional {group}.zarr present under {shot_cache.name} "
-            "(audit only — no FreeGSNKE passives without published resistivity)"
+            "(audit + passive geometry source; cited rho in configs/passive_resistivity.json)"
         )
     return (
         f"[INFO] optional {group}.zarr absent "
-        "(configure optional_groups to download for audit; passives stay empty without resistivity)"
+        "(configure optional_groups to download for audit; passives also need pf_passive geometry)"
     )

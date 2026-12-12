@@ -703,7 +703,10 @@ md = Path(pay["machine_dir"])
 cd = pay.get("conductor_drive")
 tokamak = build_machine.tokamak(
     active_coils_path=str(md / "active_coils.pickle"),
-    passive_coils_path=(cd["passive_coils_path"] if cd else str(md / "passive_coils.pickle")),
+    # Static solve: passive currents only via the explicit conductor drive (cd).
+    # Otherwise no passives — the cited-ρ machine passives evolve only in the
+    # evolutive (ADR-005 Phase 3); zero-current passives add no field.
+    passive_coils_path=(cd["passive_coils_path"] if cd else None),
     limiter_path=str(md / "limiter.pickle"),
     wall_path=str(md / "wall.pickle"),
 )

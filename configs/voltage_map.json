@@ -45,14 +45,14 @@
       "combine": "identity",
       "scale": 1.0,
       "sign": -1,
-      "notes": "PRIMARY measured FAIR-MAST voltage p4 → classic P4 (V). sign=-1 (v2.2, cited): Level-2 p4 anti-correlates with dI/dt of coil_map P4 under FreeGSNKE filament polarity=+1 (SHOT/30201: corr(V,dI/dt)≈−0.91; corr(−V,dI/dt)≈+0.91). Declared bridge restores active-circuit plant V≈RI+L dI/dt for planner/evolutive. Remaining residual is active-only model gap (passives awaiting ADR-005), not a further flip."
+      "notes": "PRIMARY measured FAIR-MAST voltage p4 → classic P4 (V). sign=-1 (v2.2, cited): Level-2 p4 anti-correlates with dI/dt of coil_map P4 under FreeGSNKE filament polarity=+1 (SHOT/30201: corr(V,dI/dt)≈−0.91; corr(−V,dI/dt)≈+0.91). Declared bridge restores active-circuit plant V≈RI+L dI/dt for planner/evolutive. Remaining residual is active-only model gap (cited-ρ passives now evolve separately in the evolutive — ADR-005 v1.3), not a further flip."
     },
     "P5": {
       "voltage_channels": ["p5"],
       "combine": "identity",
       "scale": 1.0,
       "sign": -1,
-      "notes": "PRIMARY measured FAIR-MAST voltage p5 → classic P5 (V). sign=-1 (v2.2, cited): Level-2 p5 anti-correlates with dI/dt of coil_map P5 under FreeGSNKE filament polarity=+1 (SHOT/30201: corr(V,dI/dt)≈−0.69; corr(−V,dI/dt)≈+0.69). Declared bridge restores active-circuit plant V≈RI+L dI/dt for planner/evolutive. Remaining residual is active-only model gap (passives awaiting ADR-005), not a further flip."
+      "notes": "PRIMARY measured FAIR-MAST voltage p5 → classic P5 (V). sign=-1 (v2.2, cited): Level-2 p5 anti-correlates with dI/dt of coil_map P5 under FreeGSNKE filament polarity=+1 (SHOT/30201: corr(V,dI/dt)≈−0.69; corr(−V,dI/dt)≈+0.69). Declared bridge restores active-circuit plant V≈RI+L dI/dt for planner/evolutive. Remaining residual is active-only model gap (cited-ρ passives now evolve separately in the evolutive — ADR-005 v1.3), not a further flip."
     },
     "P6": {
       "voltage_channels": [],

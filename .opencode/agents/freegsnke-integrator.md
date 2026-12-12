@@ -20,7 +20,7 @@ Ensure generated `inverse_run.py` / `forward_run.py` are execution-authoritative
 3. Capture logs under `runs/shot_<N>/logs/`; introspection under `solver_introspection/`.
 4. Support `--freegsnke-python` / config `freegsnke_python` for a separate env.
 5. Never invent coil/probe geometry inside templates.
-6. Never invent vessel ρ or copy MAST-U passives to “fix” evolutive (`n_passive=0` + soft-stop is honest until ADR-005 citation — skill `passive-resistivity-path-b5`).
+6. Never invent vessel ρ or copy MAST-U passives to “fix” evolutive (`n_passive` is 126 since passive_resistivity v1.3 — a `n_passive=0` run means passives were not wired: rebuild the machine; skill `passive-resistivity-path-b5`).
 
 ## When fixing failures
 

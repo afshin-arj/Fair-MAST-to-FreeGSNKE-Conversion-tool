@@ -606,10 +606,14 @@ def main():
     mt_spec = _load_multitime_spec(solv)
 
     conductor_drive, _cd_status = _resolve_conductor_drive()
+    # Static forward solve: passive currents only via the explicit conductor
+    # drive artifact. Otherwise no passives — the cited-ρ machine passives
+    # evolve only in the evolutive (ADR-005 Phase 3); zero-current passives
+    # add no field to a static solve.
     _passive_path = (
         str(conductor_drive.coils_pickle)
         if conductor_drive is not None
-        else str(MACHINE / "passive_coils.pickle")
+        else None
     )
     tokamak = build_machine.tokamak(
         active_coils_path=str(MACHINE / "active_coils.pickle"),

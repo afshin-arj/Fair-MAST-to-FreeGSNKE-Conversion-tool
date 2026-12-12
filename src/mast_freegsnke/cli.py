@@ -1182,8 +1182,35 @@ def main(argv=None) -> int:
         )
         if not out.is_absolute():
             out = (Path.cwd() / out).resolve()
+        # ADR-005: wire cited rho into the rebuild exactly like the pipeline
+        # (pipeline.py machine_rebuild stage); awaiting/empty authority rebuilds
+        # with empty passives, never invents rho.
+        pr_comps = None
+        if cfg.passive_resistivity_path:
+            from .passive_resistivity import (
+                PassiveResistivityError,
+                load_passive_resistivity,
+            )
+
+            prp = Path(cfg.passive_resistivity_path)
+            if not prp.is_absolute():
+                prp = (Path.cwd() / prp).resolve()
+                if not prp.exists():
+                    prp = (Path(__file__).resolve().parents[2] / cfg.passive_resistivity_path).resolve()
+            if not prp.exists():
+                print(f"[FAIL] passive_resistivity_path not found: {prp}")
+                return 16
+            try:
+                pra = load_passive_resistivity(prp)
+            except PassiveResistivityError as e:
+                print(f"[FAIL] passive_resistivity: {e}")
+                return 16
+            if not pra.awaiting:
+                pr_comps = pra.components
         rep = maybe_rebuild_classic_machine(
-            cache, out, shot=int(args.shot), force=bool(args.force), archive_mastu=False
+            cache, out, shot=int(args.shot), force=bool(args.force),
+            archive_mastu=False,
+            passive_resistivity_components=pr_comps,
         )
         if args.validate_tokamak and rep.get("ok"):
             rep["tokamak_validation"] = validate_classic_tokamak(out)

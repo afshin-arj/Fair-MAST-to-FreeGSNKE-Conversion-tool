@@ -33,11 +33,54 @@ def test_default_honest_limits_banner() -> None:
     assert len(DEFAULT_HONEST_LIMITS) >= 4
 
 
-def test_passive_resistivity_awaiting() -> None:
+def test_passive_resistivity_cited() -> None:
+    """ADR-005 Phase 2: shipped authority is cited with all pf_passive stems covered."""
     auth = load_passive_resistivity(REPO / "configs" / "passive_resistivity.json")
-    assert auth.awaiting
+    assert auth.status == "cited"
+    assert not auth.awaiting
+    # All FAIR-MAST pf_passive stems covered explicitly — no silent default/*,
+    # so any future new stem is skipped visibly (geometry_components_skipped_no_rho).
+    expected = {
+        "botcol", "coil_cases", "endcrown_l", "endcrown_u", "incon", "lhorw",
+        "mid", "p2larm", "p2ldivpl", "p2uarm", "p2udivpl", "ring", "rodgr",
+        "topcol", "uhorw", "vertw",
+    }
+    assert set(auth.components) == expected
+    for name, entry in auth.components.items():
+        assert float(entry["resistivity_ohm_m"]) > 0, name
+        assert str(entry["source"]).strip(), name
+        assert entry.get("material") in {"stainless_steel_304", "inconel_718"}, name
+        assert entry.get("assignment") in {"cited", "interpreted"}, name
+    # Cited rho values (NBS 9869 steel @20 C; Special Metals Inconel 718 @70 F).
+    assert auth.components["vertw"]["resistivity_ohm_m"] == pytest.approx(7.17e-7)
+    assert auth.components["incon"]["resistivity_ohm_m"] == pytest.approx(1.25e-6)
+    # Both rho(T) tables + temperature policy ship with the authority.
+    assert len(auth.raw["materials"]["stainless_steel_304"]["rho_T_table"]) >= 8
+    assert len(auth.raw["materials"]["inconel_718"]["rho_T_table"]) >= 5
+    assert auth.raw["temperature_policy"]["applied_is_in_cited_range"] is True
     line = passive_resistivity_status_line(path="configs/passive_resistivity.json", auth=auth)
-    assert "awaiting" in line.lower() or "passives" in line.lower()
+    assert line.startswith("[OK] passive_resistivity: 16 component(s)")
+
+
+@pytest.mark.skipif(
+    not (SHOT_CACHE / "pf_passive.zarr").exists(),
+    reason="shot_30201 cache incomplete",
+)
+def test_passive_build_covers_all_pf_passive_stems() -> None:
+    """Cited authority drives every pf_passive geometry segment (126/126, none skipped)."""
+    from mast_freegsnke.classic_mast_machine import build_passive_coils_from_pf_passive
+
+    auth = load_passive_resistivity(REPO / "configs" / "passive_resistivity.json")
+    passives, note = build_passive_coils_from_pf_passive(
+        SHOT_CACHE, components=auth.components
+    )
+    assert len(passives) == 126
+    assert note["geometry_components_skipped_no_rho"] == []
+    assert set(note["geometry_components_used"]) == set(auth.components)
+    assert all(float(p["resistivity"]) > 0 for p in passives)
+    assert all(str(p.get("source", "")).strip() for p in passives)
+    n_incon = sum(1 for p in passives if p["resistivity"] == pytest.approx(1.25e-6))
+    assert n_incon == 10
 
 
 def test_status_lines_for_run_include_limits() -> None:

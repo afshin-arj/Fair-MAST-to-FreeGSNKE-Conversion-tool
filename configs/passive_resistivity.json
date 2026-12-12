@@ -1,21 +1,222 @@
 {
-  "version": "1.2",
-  "status": "awaiting_authority",
-  "science_grade_roadmap": {
-    "phase": 2,
-    "blocked_until": "cited_classic_mast_rho_or_R_eff",
-    "adr": "docs/adr/005-classic-mast-passive-resistivity.md",
-    "exit_criteria": [
-      "components keyed by FAIR-MAST pf_passive stems with resistivity_ohm_m + source",
-      "status flipped to cited",
-      "machine_authority rebuild yields non-empty passive_coils.pickle",
-      "evolutive meta n_passive > 0"
-    ],
-    "do_not": [
-      "invent classic-MAST rho",
-      "copy MAST-U / FUSE / FreeGSNKE MAST-U passives"
+  "version": "1.3",
+  "status": "cited",
+  "adr": "docs/adr/005-classic-mast-passive-resistivity.md",
+  "citation_form": "form_1_bulk_material_rho",
+  "materials": {
+    "stainless_steel_304": {
+      "rho_T_reference_C": 20,
+      "rho_ohm_m": 7.17e-7,
+      "accuracy": "±0.5 % (stated by source)",
+      "rho_T_table": [
+        [-20, 6.82e-7],
+        [0, 7.0e-7],
+        [20, 7.17e-7],
+        [40, 7.33e-7],
+        [60, 7.5e-7],
+        [80, 7.66e-7],
+        [100, 7.81e-7],
+        [120, 7.97e-7],
+        [140, 8.12e-7],
+        [150, 8.19e-7]
+      ],
+      "rho_T_table_units": ["temperature_C", "resistivity_ohm_m"],
+      "source": "D. R. Flynn, 'Thermal Conductivity and Electrical Resistivity of a Sample of AISI Type 304 Stainless Steel', National Bureau of Standards (US) Report 9869, 25 June 1968 — https://nvlpubs.nist.gov/nistpubs/Legacy/RPT/nbsreport9869.pdf",
+      "grade_note": "Machine description (Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421, 2001) states 'stainless steel' with no grade; NBS Report 9869 measured AISI Type 304 — declared substitution, not silent. Grade-to-grade rho spread among austenitic grades is not quantified by any retrieved citable source."
+    },
+    "inconel_718": {
+      "rho_T_reference_C": 21,
+      "rho_ohm_m": 1.25e-6,
+      "rho_T_table": [
+        [21, 1.252e-6],
+        [93, 1.267e-6],
+        [204, 1.283e-6],
+        [316, 1.288e-6],
+        [427, 1.303e-6],
+        [538, 1.327e-6],
+        [649, 1.338e-6]
+      ],
+      "rho_T_table_units": ["temperature_C", "resistivity_ohm_m"],
+      "rho_T_table_note": "Annealed 1800 F condition rows (datasheet 70-1200 F). Aged condition is about -3.8 % at each row (70 F: 725 ohm circ mil/ft = 1.205e-6 ohm m).",
+      "conversion": "ohm m = ohm circ mil/ft x 1.6624e-9",
+      "source": "Special Metals, 'INCONEL Alloy 718' technical bulletin, Table 5 (Thermal Properties): electrical resistivity 753 ohm circ mil/ft at 70 F (annealed) = 1.25e-6 ohm m — https://www.specialmetals.com/documents/technical-bulletins/inconel/inconel-alloy-718.pdf",
+      "grade_note": "MAST centre-tube grade is not published (Edlington et al. 2001 states 'Inconel' only; no retrieved machine source names a grade). 718 declared with sensitivity: aged temper -3.8 %; Inconel 625 about +3 %; Inconel 600 about -20 % — declared, not silent."
+    }
+  },
+  "temperature_policy": {
+    "applied_reference_C": 20,
+    "applied_is_in_cited_range": true,
+    "machine_design_point_C": 200,
+    "machine_design_point_source": "Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421 (2001), DOI 10.1063/1.1309009: 'The vacuum vessel is bakable to 200 °C requiring all internal magnetic diagnostics to be compatible with continuous operation at this temperature.'",
+    "not_applied_because": "Per-shot vessel wall temperature is unpublished, and the NBS 9869 rho(T) table ends at 150 °C — applying 200 °C would extrapolate beyond the cited range (never silent). The Inconel datasheet does cover 204 °C (400 F row).",
+    "sensitivity_declared": "Steel rho(150 °C)/rho(20 °C) = 1.142 (+14.2 %, NBS table max row); Inconel rho(204 °C)/rho(21 °C) = 1.025 (+2.5 %, datasheet 400 F row). Both rho(T) tables ship in this authority, so a future version may apply a cited operating temperature without new literature.",
+    "rho_T_tables_shipped": [
+      "materials.stainless_steel_304.rho_T_table",
+      "materials.inconel_718.rho_T_table"
     ]
   },
-  "notes": "FAIR-MAST Level-2 pf_passive publishes parallelogram geometry (r/z/width/height/shapeAngle1/shapeAngle2) for classic MAST structures but no resistivity. FreeGSNKE passive pickles require resistivity_ohm_m. Populate components ONLY with cited published values keyed by pf_passive stem (vertw, mid, …) or default/*, e.g. {\"vertw\": {\"resistivity_ohm_m\": <cited>, \"source\": \"DOI/UDA note\"}}. Citation hunt (ADR-005): Berkery 2021 VALEN→EFIT segment R_eff (method); Artaserse 2013 CREATE-L vessel eddy currents (method); EFIT++/UDA/UKAEA memos for numbers. Never invent ρ; never copy MAST-U/FUSE.jl. Until then passive_coils.pickle stays empty and certify marks passive_resistivity_awaiting_authority (YELLOW). After population: rebuild machine_authority and compare Evolutive with vs without passives (Phase 3 A/B). Skill: .cursor/skills/passive-resistivity-path-b5.",
-  "components": {}
+  "components": {
+    "vertw": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material: Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421 (2001), DOI 10.1063/1.1309009 — 'a 4.4-m-high stainless steel cylinder with two flat 4-m-diam end plates' (FAIR-MAST r=2.0099 m, 20 mm wall, 8 poloidal sectors x 0.52 m).",
+      "material": "stainless_steel_304",
+      "structure": "vessel outer cylinder",
+      "assignment": "cited",
+      "rho_T_ref_C": 20,
+      "notes": "8 segments; geometry matches the RSI 2001 vessel cylinder description directly."
+    },
+    "lhorw": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material: Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421 (2001), DOI 10.1063/1.1309009 — vessel end structure 'two flat 4-m-diam end plates' (FAIR-MAST z=-2.21 m, thin tiles r=0.29->2.04 m).",
+      "material": "stainless_steel_304",
+      "structure": "lower end-plate tiles",
+      "assignment": "cited",
+      "rho_T_ref_C": 20,
+      "notes": "6 segments; lower flat end plate of the stainless steel vessel."
+    },
+    "uhorw": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material: Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421 (2001), DOI 10.1063/1.1309009 — vessel end structure 'two flat 4-m-diam end plates' (FAIR-MAST z=+2.21 m).",
+      "material": "stainless_steel_304",
+      "structure": "upper end-plate tiles",
+      "assignment": "cited",
+      "rho_T_ref_C": 20,
+      "notes": "6 segments; upper flat end plate of the stainless steel vessel."
+    },
+    "endcrown_l": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material (documented interpretation): Berkery et al., Plasma Phys. Control. Fusion 63, 055014 (2021), DOI 10.1088/1361-6587/abf230 — 'Only stainless steel and Inconel components are shown, carbon tiles [omitted]'; this stem is not the Inconel centre tube -> stainless steel.",
+      "material": "stainless_steel_304",
+      "structure": "lower vessel end crown at centre-column exit",
+      "assignment": "interpreted",
+      "rho_T_ref_C": 20,
+      "notes": "1 segment (r=0.1625 m, z=-2.458 m); part of the vessel end structure. Residual uncertainty: an Inconel assignment would raise rho about 1.74x — declared, not applied."
+    },
+    "endcrown_u": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material (documented interpretation): Berkery et al., Plasma Phys. Control. Fusion 63, 055014 (2021), DOI 10.1088/1361-6587/abf230 — 'Only stainless steel and Inconel components are shown, carbon tiles [omitted]'; this stem is not the Inconel centre tube -> stainless steel.",
+      "material": "stainless_steel_304",
+      "structure": "upper vessel end crown at centre-column exit",
+      "assignment": "interpreted",
+      "rho_T_ref_C": 20,
+      "notes": "1 segment (r=0.1625 m, z=+2.458 m). Residual uncertainty: an Inconel assignment would raise rho about 1.74x — declared, not applied."
+    },
+    "incon": {
+      "resistivity_ohm_m": 1.25e-6,
+      "source": "rho: Special Metals, 'INCONEL Alloy 718' technical bulletin, Table 5 — 753 ohm circ mil/ft at 70 F (annealed) = 1.25e-6 ohm m. Material: Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421 (2001), DOI 10.1063/1.1309009 — 'A vertical Inconel center tube separates the center rod ... from the vacuum' (FAIR-MAST r=0.1735 m, 7 mm wall, 10 stacked sectors).",
+      "material": "inconel_718",
+      "structure": "centre-column Inconel tube",
+      "assignment": "cited",
+      "rho_T_ref_C": 21,
+      "notes": "Grade not published in machine sources — 718 declared with sensitivity (aged -3.8 %, 625 +3 %, 600 -20 %). Cross-check: rho=1.25e-6 on this 7 mm wall gives R=1.95e-4 ohm per 1.0 m poloidal section vs Berkery 2021 published geometric-model R(VS1U, centre-stack casing)=1.90e-4 ohm (2.5 %; implied section height 1.02 m) — magnitude validation of rho + geometry source; section boundaries are unpublished, so not a digit-level validation."
+    },
+    "coil_cases": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material: Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421 (2001), DOI 10.1063/1.1309009 — PF coils 'in stainless steel cans electrically connected to the vessel' (FAIR-MAST 48 thin-wall 3 mm pieces around r=0.44-1.74 m).",
+      "material": "stainless_steel_304",
+      "structure": "PF coil cans/cases",
+      "assignment": "cited",
+      "rho_T_ref_C": 20,
+      "notes": "48 segments; no Level-2 current channel (case currents are active-coil quantities) — static drive skips this stem, the rho path drives it as passive conductors (Berkery fig. 4 includes coil cases)."
+    },
+    "p2ldivpl": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material: Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421 (2001), DOI 10.1063/1.1309009 — 'stainless steel P2 graphite support plate'.",
+      "material": "stainless_steel_304",
+      "structure": "P2 lower divertor support plate",
+      "assignment": "cited",
+      "rho_T_ref_C": 20,
+      "notes": "2 segments (r=0.49-0.62 m, z=-1.6 m)."
+    },
+    "p2udivpl": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material: Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421 (2001), DOI 10.1063/1.1309009 — 'stainless steel P2 graphite support plate'.",
+      "material": "stainless_steel_304",
+      "structure": "P2 upper divertor support plate",
+      "assignment": "cited",
+      "rho_T_ref_C": 20,
+      "notes": "2 segments (r=0.49-0.62 m, z=+1.6 m)."
+    },
+    "p2larm": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material (documented interpretation): Edlington et al. 2001 names the P2 support structure as 'stainless steel'; these arms are part of the same P2 assembly -> stainless steel. Berkery et al. 2021 confirms only stainless steel and Inconel exist in the modelled conducting structure.",
+      "material": "stainless_steel_304",
+      "structure": "P2 lower coil support arms",
+      "assignment": "interpreted",
+      "rho_T_ref_C": 20,
+      "notes": "3 segments (r=0.35-0.68 m, z=-1.56 to -1.65 m); RSI 2001 names the plate, not the arms — same-assembly interpretation. Residual uncertainty: an Inconel assignment would raise rho about 1.74x — declared, not applied."
+    },
+    "p2uarm": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material (documented interpretation): Edlington et al. 2001 names the P2 support structure as 'stainless steel'; these arms are part of the same P2 assembly -> stainless steel. Berkery et al. 2021 confirms only stainless steel and Inconel exist in the modelled conducting structure.",
+      "material": "stainless_steel_304",
+      "structure": "P2 upper coil support arms",
+      "assignment": "interpreted",
+      "rho_T_ref_C": 20,
+      "notes": "3 segments (r=0.35-0.68 m, z=+1.56 to +1.65 m); same-assembly interpretation as p2larm. Residual uncertainty: an Inconel assignment would raise rho about 1.74x — declared, not applied."
+    },
+    "mid": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material (documented interpretation): Berkery et al., Plasma Phys. Control. Fusion 63, 055014 (2021), DOI 10.1088/1361-6587/abf230 — 'Only stainless steel and Inconel components are shown, carbon tiles [omitted]'; this stem is not the Inconel centre tube -> stainless steel.",
+      "material": "stainless_steel_304",
+      "structure": "thin internal walls just inside the end plates",
+      "assignment": "interpreted",
+      "rho_T_ref_C": 20,
+      "notes": "12 segments (r~0.79/1.66 m, z~+/-1.95 m; attr comment: outer/inner upper/lower sectors). Residual uncertainty: an Inconel assignment would raise rho about 1.74x — declared, not applied; per-stem material is not published in any retrieved source."
+    },
+    "ring": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material (documented interpretation): Berkery et al., Plasma Phys. Control. Fusion 63, 055014 (2021), DOI 10.1088/1361-6587/abf230 — 'Only stainless steel and Inconel components are shown, carbon tiles [omitted]'; this stem is not the Inconel centre tube -> stainless steel.",
+      "material": "stainless_steel_304",
+      "structure": "rings/brackets around the centre column",
+      "assignment": "interpreted",
+      "rho_T_ref_C": 20,
+      "notes": "10 segments (r=0.13-0.23 m, various z incl. +/-2.25 m). Residual uncertainty: an Inconel assignment would raise rho about 1.74x — declared, not applied; per-stem material is not published in any retrieved source."
+    },
+    "rodgr": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material (documented interpretation): Berkery et al., Plasma Phys. Control. Fusion 63, 055014 (2021), DOI 10.1088/1361-6587/abf230 — 'Only stainless steel and Inconel components are shown, carbon tiles [omitted]' (the graphite tiles this grid supports are omitted from the model); this stem is not the Inconel centre tube -> stainless steel.",
+      "material": "stainless_steel_304",
+      "structure": "centre-column tile-support grid on the tube outer surface",
+      "assignment": "interpreted",
+      "rho_T_ref_C": 20,
+      "notes": "12 segments; inner edge 0.177 m = Inconel tube outer edge, spanning the RSI 18 mm tile zone (r up to 0.28 m at top/bottom). Residual uncertainty: an Inconel assignment would raise rho about 1.74x — declared, not applied."
+    },
+    "botcol": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material (documented interpretation): Berkery et al., Plasma Phys. Control. Fusion 63, 055014 (2021), DOI 10.1088/1361-6587/abf230 — 'Only stainless steel and Inconel components are shown, carbon tiles [omitted]'; this stem is not the Inconel centre tube -> stainless steel.",
+      "material": "stainless_steel_304",
+      "structure": "centre-column lower end structure",
+      "assignment": "interpreted",
+      "rho_T_ref_C": 20,
+      "notes": "1 segment (r=0.235 m, z=-2.025 m). Residual uncertainty: an Inconel assignment would raise rho about 1.74x — declared, not applied."
+    },
+    "topcol": {
+      "resistivity_ohm_m": 7.17e-7,
+      "source": "rho: D. R. Flynn, NBS Report 9869 (1968), AISI Type 304 at 20 C = 7.17e-7 ohm m (+/-0.5 %). Material (documented interpretation): Berkery et al., Plasma Phys. Control. Fusion 63, 055014 (2021), DOI 10.1088/1361-6587/abf230 — 'Only stainless steel and Inconel components are shown, carbon tiles [omitted]'; this stem is not the Inconel centre tube -> stainless steel.",
+      "material": "stainless_steel_304",
+      "structure": "centre-column upper end structure",
+      "assignment": "interpreted",
+      "rho_T_ref_C": 20,
+      "notes": "1 segment (r=0.235 m, z=+2.025 m). Residual uncertainty: an Inconel assignment would raise rho about 1.74x — declared, not applied."
+    }
+  },
+  "science_grade_roadmap": {
+    "phase": 3,
+    "blocked_until": null,
+    "adr": "docs/adr/005-classic-mast-passive-resistivity.md",
+    "phase_2_exit_criteria": [
+      "components keyed by FAIR-MAST pf_passive stems with resistivity_ohm_m + source — MET (16/16 stems, 126/126 segments)",
+      "status flipped to cited — MET (v1.3)",
+      "machine_authority rebuild yields non-empty passive_coils.pickle — MET (126 elements)",
+      "evolutive meta n_passive > 0 — MET (shot 30201 evolutive reports n_passive=126)"
+    ],
+    "phase_3_gate": "A/B evolutive with vs without passives on the same shot (Phase 3 deliverable; not a ship gate for this authority)",
+    "do_not": [
+      "invent classic-MAST rho",
+      "copy MAST-U / FUSE / FreeGSNKE MAST-U passives",
+      "apply an operating temperature beyond the shipped rho(T) table ranges without a citation"
+    ]
+  },
+  "notes": "v1.3: cited under ADR-005 form 1 (bulk material rho per structure stem). All 16 FAIR-MAST pf_passive stems covered explicitly (126 segments); no default/* key, so any future stem is skipped visibly (geometry_components_skipped_no_rho), never silently driven. Steel rho(T): NBS Report 9869 (Flynn 1968, AISI 304, +/-0.5 %, -20..150 C). Inconel rho(T): Special Metals INCONEL 718 datasheet Table 5 (70..1200 F). Material crosswalk: vessel cylinder/end plates/coil cans/P2 structure cited from Edlington, Martin & Pinfold, Rev. Sci. Instrum. 72, 421 (2001), DOI 10.1063/1.1309009; centre tube cited as 'Inconel' there (grade unpublished -> 718 declared with sensitivity); remaining stems (endcrown_l/u, mid, ring, rodgr, botcol, topcol, p2larm, p2uarm) are documented interpretations from Berkery et al., PPCF 63, 055014 (2021), DOI 10.1088/1361-6587/abf230 — only stainless steel and Inconel exist in the modelled conducting structure and these are not the centre tube; residual 1.74x uncertainty declared per stem. Applied rho is at 20 C (steel) / 21 C (Inconel 70 F row), both in cited range; machine design point 200 C (RSI 2001) NOT applied (per-shot wall temperature unpublished; NBS table ends at 150 C) — sensitivity declared in temperature_policy. Model-form limits: bulk rho + geometry excludes inter-structure joint/contact resistance (Berkery 2021: connections 'modelled, but not precisely known'); effective structure R may exceed the bulk value. Form-2 R_eff route remains partial (3/18 published: VS1U 1.90e-4 geometric / 1.86e-4 VALEN; VS3U 2.30e-5 / 4.17e-5; 7U 1.875e-5 VALEN; remaining 15 unpublished, EFIT++ namelist + pfcoils.dat_M4 internal) — retained as context only. Rebuild machine_authority after any edit (machine_sync wires cited rho into passive_coils.pickle). Skill: .cursor/skills/passive-resistivity-path-b5."
 }

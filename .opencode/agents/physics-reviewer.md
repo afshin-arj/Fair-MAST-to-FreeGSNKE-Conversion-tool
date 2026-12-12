@@ -47,9 +47,15 @@ results and report; you never modify files or run commands.
 4. **Voltage/current models.** Solenoid/P4/P5 model-gap honesty, I*R vs
    terminal V, evolutive Ip clamp against measured — is an active-only model
    gap labeled as such rather than as an error?
-5. **Passives (ADR-005).** n_passive=0 with soft-stop is honest until a
-   citation exists; any non-zero passive resistivity must be cited, never
-   invented or copied from MAST-U.
+5. **Passives (ADR-005).** ρ is cited since passive_resistivity v1.3
+   (16 stems / 126 segments): every passive resistivity must trace to the
+   authority's `source` citation, never invented or copied from MAST-U.
+   n_passive=126 in the evolutive meta is the expected wired state;
+   n_passive=0 means the machine rebuild did not wire passives (or the
+   authority regressed) — flag either mismatch. Static solves correctly
+   build without passives (ADR-005 decision 11); stability under passives
+   is unvalidated (Phase 3 A/B pending) — do not present evolutive KPIs
+   as validated vessel-eddy dynamics yet.
 6. **Plot honesty.** Live LCFS vs Inverse bleed-through, structure-masked
    open-field contours, axis-drift handling — do figures show what the
    caption claims?

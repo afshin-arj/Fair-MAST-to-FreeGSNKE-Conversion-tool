@@ -1125,7 +1125,10 @@ def main():
 
     tokamak = build_machine.tokamak(
         active_coils_path=str(MACHINE / "active_coils.pickle"),
-        passive_coils_path=str(MACHINE / "passive_coils.pickle"),
+        # Static inverse solve drives no passive currents: cited-ρ passives
+        # evolve only in the evolutive (ADR-005 Phase 3); zero-current
+        # passives add no field.
+        passive_coils_path=None,
         limiter_path=str(MACHINE / "limiter.pickle"),
         wall_path=str(MACHINE / "wall.pickle"),
         magnetic_probe_path=(

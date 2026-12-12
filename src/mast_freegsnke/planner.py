@@ -334,7 +334,11 @@ def extract_circuit_dynamics_from_freegsnke_machine(
 
     tokamak = build_machine.tokamak(
         active_coils_path=str(machine_dir / "active_coils.pickle"),
-        passive_coils_path=str(machine_dir / "passive_coils.pickle"),
+        # Static circuit dynamics are active-only: planner voltages control the
+        # 7 active circuits, and the active R/L block does not depend on the
+        # passive structures. Cited-ρ passives belong to the evolutive circuit
+        # dynamics (ADR-005 Phase 3); they are not loaded implicitly here.
+        passive_coils_path=None,
         limiter_path=str(machine_dir / "limiter.pickle"),
         wall_path=str(machine_dir / "wall.pickle"),
     )
@@ -363,7 +367,11 @@ def extract_circuit_dynamics_from_freegsnke_machine(
         R_ohm=R_all[:n].copy(),
         L_henry=L_all[:n, :n].copy(),
         source="freegsnke.machine_config.build_tokamak_R_and_M(active_block)",
-        notes="Active-only block; passives excluded while passive_resistivity awaiting_authority.",
+        notes=(
+            "Active-only block: the voltage QP controls active circuits only; "
+            "passive currents are not planner-controlled (cited-ρ passives evolve "
+            "in the evolutive, ADR-005 Phase 3)."
+        ),
     )
     dyn.validate()
     return dyn
